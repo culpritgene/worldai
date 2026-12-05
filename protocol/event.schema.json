@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://worldai.local/protocol/event.schema.json",
+  "title": "WorldAI event",
+  "description": "One line of an event log (JSONL). Events are the only way world state changes; replaying them through a ruleset's reducer rebuilds the state exactly.",
+  "type": "object",
+  "required": ["seq", "tick", "type", "actor", "cause", "visibility", "payload"],
+  "additionalProperties": false,
+  "properties": {
+    "seq": {"type": "integer", "minimum": 0, "description": "Position in the log, assigned at commit, strictly increasing."},
+    "tick": {"type": "integer", "minimum": 0, "description": "Simulation step the event was committed in."},
+    "wall_ms": {"type": "integer", "minimum": 0, "description": "Milliseconds since match start, wall clock. Informational only; replay never depends on it."},
+    "type": {"type": "string", "pattern": "^[a-z][a-z0-9_.]*$", "description": "Event type. Core types are listed in core_event_types; games add their own, namespaced as <game>.<name>."},
+    "actor": {"type": "string", "description": "Actor the event is about or came from; empty string for the world or the system."},
+    "cause": {"type": "integer", "minimum": -1, "description": "seq of the event that caused this one, or -1."},
+    "visibility": {
+      "description": "Who may perceive the event: \"public\", or an explicit list of actor ids.",
+      "oneOf": [
+        {"const": "public"},
+        {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+      ]
+    },
+    "payload": {"type": "object"}
+  },
+  "core_event_types": {
+    "match.started": "payload: {seed, game, actors: [{id, role}]}",
+    "match.ended": "payload: {reason, result}",
+    "decision.requested": "payload: {decision_id, deadline_ms}",
+    "intent.submitted": "payload: {decision_id, intent, source} where source is controller | fallback",
+    "intent.rejected": "payload: {decision_id, intent, reason}",
+    "decision.timed_out": "payload: {decision_id}"
+  }
+}

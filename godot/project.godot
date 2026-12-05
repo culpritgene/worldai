@@ -1,0 +1,20 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="worldai"
+config/description="Framework for AI actors in Godot games"
+config/features=PackedStringArray("4.7")
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/worldai/plugin.cfg")
+
+[physics]
+
+3d/physics_engine="Jolt Physics"
+
+[debug]
+
+gdscript/warnings/untyped_declaration=1

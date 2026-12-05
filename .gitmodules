@@ -1,0 +1,148 @@
+[submodule "refs/social/shadmau__modelArena"]
+	path = refs/social/shadmau__modelArena
+	url = https://github.com/shadmau/modelArena.git
+	shallow = true
+[submodule "refs/social/oil-oil__wolfcha"]
+	path = refs/social/oil-oil__wolfcha
+	url = https://github.com/oil-oil/wolfcha.git
+	shallow = true
+[submodule "refs/social/guzus__llm-mafia-game"]
+	path = refs/social/guzus__llm-mafia-game
+	url = https://github.com/guzus/llm-mafia-game.git
+	shallow = true
+[submodule "refs/social/google-deepmind__game_arena"]
+	path = refs/social/google-deepmind__game_arena
+	url = https://github.com/google-deepmind/game_arena.git
+	shallow = true
+[submodule "refs/social/7vik__AmongUs"]
+	path = refs/social/7vik__AmongUs
+	url = https://github.com/7vik/AmongUs.git
+	shallow = true
+[submodule "refs/social/agentscope-ai__agentscope"]
+	path = refs/social/agentscope-ai__agentscope
+	url = https://github.com/agentscope-ai/agentscope.git
+	shallow = true
+[submodule "refs/social/TextArena__TextArena"]
+	path = refs/social/TextArena__TextArena
+	url = https://github.com/TextArena/TextArena.git
+	shallow = true
+[submodule "refs/social/google-deepmind__concordia"]
+	path = refs/social/google-deepmind__concordia
+	url = https://github.com/google-deepmind/concordia.git
+	shallow = true
+[submodule "refs/social/Farama-Foundation__ChatArena"]
+	path = refs/social/Farama-Foundation__ChatArena
+	url = https://github.com/Farama-Foundation/ChatArena.git
+	shallow = true
+[submodule "refs/godot/hi-godot__godot-ai"]
+	path = refs/godot/hi-godot__godot-ai
+	url = https://github.com/hi-godot/godot-ai.git
+	shallow = true
+[submodule "refs/godot/Coding-Solo__godot-mcp"]
+	path = refs/godot/Coding-Solo__godot-mcp
+	url = https://github.com/Coding-Solo/godot-mcp.git
+	shallow = true
+[submodule "refs/godot/Erodenn__godot-mcp-runtime"]
+	path = refs/godot/Erodenn__godot-mcp-runtime
+	url = https://github.com/Erodenn/godot-mcp-runtime.git
+	shallow = true
+[submodule "refs/godot/IvanMurzak__Godot-MCP"]
+	path = refs/godot/IvanMurzak__Godot-MCP
+	url = https://github.com/IvanMurzak/Godot-MCP.git
+	shallow = true
+[submodule "refs/godot/tomyud1__godot-mcp"]
+	path = refs/godot/tomyud1__godot-mcp
+	url = https://github.com/tomyud1/godot-mcp.git
+	shallow = true
+[submodule "refs/godot/EricSun0218__OpenGameAgent"]
+	path = refs/godot/EricSun0218__OpenGameAgent
+	url = https://github.com/EricSun0218/OpenGameAgent.git
+	shallow = true
+[submodule "refs/godot/nobodywho-ooo__nobodywho"]
+	path = refs/godot/nobodywho-ooo__nobodywho
+	url = https://github.com/nobodywho-ooo/nobodywho.git
+	shallow = true
+[submodule "refs/godot/adammikulis__local-agents"]
+	path = refs/godot/adammikulis__local-agents
+	url = https://github.com/adammikulis/local-agents.git
+	shallow = true
+[submodule "refs/godot/elefant-ai__player2-ai-npc-godot"]
+	path = refs/godot/elefant-ai__player2-ai-npc-godot
+	url = https://github.com/elefant-ai/player2-ai-npc-godot.git
+	shallow = true
+[submodule "refs/godot/edbeeching__godot_rl_agents"]
+	path = refs/godot/edbeeching__godot_rl_agents
+	url = https://github.com/edbeeching/godot_rl_agents.git
+	shallow = true
+[submodule "refs/worlds/a16z-infra__ai-town"]
+	path = refs/worlds/a16z-infra__ai-town
+	url = https://github.com/a16z-infra/ai-town.git
+	shallow = true
+[submodule "refs/worlds/joonspk-research__generative_agents"]
+	path = refs/worlds/joonspk-research__generative_agents
+	url = https://github.com/joonspk-research/generative_agents.git
+	shallow = true
+[submodule "refs/worlds/TannedCung__Free_Guy"]
+	path = refs/worlds/TannedCung__Free_Guy
+	url = https://github.com/TannedCung/Free_Guy.git
+	shallow = true
+[submodule "refs/worlds/mindcraft-bots__mindcraft"]
+	path = refs/worlds/mindcraft-bots__mindcraft
+	url = https://github.com/mindcraft-bots/mindcraft.git
+	shallow = true
+[submodule "refs/worlds/MineDojo__Voyager"]
+	path = refs/worlds/MineDojo__Voyager
+	url = https://github.com/MineDojo/Voyager.git
+	shallow = true
+[submodule "refs/worlds/cocacola-lab__MineLand"]
+	path = refs/worlds/cocacola-lab__MineLand
+	url = https://github.com/cocacola-lab/MineLand.git
+	shallow = true
+[submodule "refs/worlds/Unity-Technologies__ml-agents"]
+	path = refs/worlds/Unity-Technologies__ml-agents
+	url = https://github.com/Unity-Technologies/ml-agents.git
+	shallow = true
+[submodule "refs/worlds/lmgame-org__GamingAgent"]
+	path = refs/worlds/lmgame-org__GamingAgent
+	url = https://github.com/lmgame-org/GamingAgent.git
+	shallow = true
+[submodule "refs/worlds/balrog-ai__BALROG"]
+	path = refs/worlds/balrog-ai__BALROG
+	url = https://github.com/balrog-ai/BALROG.git
+	shallow = true
+[submodule "refs/worlds/sotopia-lab__sotopia"]
+	path = refs/worlds/sotopia-lab__sotopia
+	url = https://github.com/sotopia-lab/sotopia.git
+	shallow = true
+[submodule "refs/engine-mcp/CoplayDev__unity-mcp"]
+	path = refs/engine-mcp/CoplayDev__unity-mcp
+	url = https://github.com/CoplayDev/unity-mcp.git
+	shallow = true
+[submodule "refs/engine-mcp/IvanMurzak__Unity-MCP"]
+	path = refs/engine-mcp/IvanMurzak__Unity-MCP
+	url = https://github.com/IvanMurzak/Unity-MCP.git
+	shallow = true
+[submodule "refs/engine-mcp/CoderGamester__mcp-unity"]
+	path = refs/engine-mcp/CoderGamester__mcp-unity
+	url = https://github.com/CoderGamester/mcp-unity.git
+	shallow = true
+[submodule "refs/engine-mcp/chongdashu__unreal-mcp"]
+	path = refs/engine-mcp/chongdashu__unreal-mcp
+	url = https://github.com/chongdashu/unreal-mcp.git
+	shallow = true
+[submodule "refs/skyrim/MinLL__SkyrimNet-GamePlugin"]
+	path = refs/skyrim/MinLL__SkyrimNet-GamePlugin
+	url = https://github.com/MinLL/SkyrimNet-GamePlugin.git
+	shallow = true
+[submodule "refs/skyrim/art-from-the-machine__Mantella"]
+	path = refs/skyrim/art-from-the-machine__Mantella
+	url = https://github.com/art-from-the-machine/Mantella.git
+	shallow = true
+[submodule "refs/skyrim/Dwemer-Dynamics__HerikaServer"]
+	path = refs/skyrim/Dwemer-Dynamics__HerikaServer
+	url = https://github.com/Dwemer-Dynamics/HerikaServer.git
+	shallow = true
+[submodule "refs/skyrim/Dwemer-Dynamics__CHIM"]
+	path = refs/skyrim/Dwemer-Dynamics__CHIM
+	url = https://github.com/Dwemer-Dynamics/CHIM.git
+	shallow = true

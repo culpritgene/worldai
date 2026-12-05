@@ -15,6 +15,9 @@ echo "== import Godot project"
 echo "== Godot tests"
 "$GODOT" --headless --path "$ROOT/godot" -s tests/run_tests.gd
 
+echo "== Godot real-time and 3D pilot tests"
+"$GODOT" --headless --fixed-fps 60 --path "$ROOT/godot" -s tests/run_pilot_tests.gd
+
 echo "== Python tests"
 (cd "$ROOT/mind" && uv run pytest -q)
 
@@ -28,3 +31,4 @@ for _ in $(seq 50); do
   sleep 0.2
 done
 WAI_MIND_URL="ws://127.0.0.1:$PORT" "$GODOT" --headless --path "$ROOT/godot" -s tests/run_tests.gd
+WAI_MIND_URL="ws://127.0.0.1:$PORT" "$GODOT" --headless --fixed-fps 60 --path "$ROOT/godot" -s tests/run_pilot_tests.gd

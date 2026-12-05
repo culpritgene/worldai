@@ -26,8 +26,15 @@
     "match.started": "payload: {seed, game, actors: [{id, role}]}",
     "match.ended": "payload: {reason, result}",
     "decision.requested": "payload: {decision_id, deadline_ms}",
-    "intent.submitted": "payload: {decision_id, intent, source} where source is controller | fallback",
-    "intent.rejected": "payload: {decision_id, intent, reason}",
-    "decision.timed_out": "payload: {decision_id}"
+    "intent.submitted": "payload: {decision_id?, intent, source} where source is controller | fallback | behavior (no decision_id)",
+    "intent.rejected": "payload: {decision_id?, intent, reason, source?}",
+    "decision.timed_out": "payload: {decision_id}",
+    "actor.said": "payload: {text}. Public line spoken with an accepted intent (real-time play)",
+    "behavior.started": "payload: {behavior, args, limits}",
+    "behavior.adjusted": "payload: {behavior, args}",
+    "behavior.progress": "payload: {behavior, elapsed_s, travelled_m, position, ...}. Throttled",
+    "behavior.finished": "payload: {behavior, elapsed_s, travelled_m, position, result}",
+    "behavior.failed": "payload: {behavior, elapsed_s, travelled_m, position, reason, ...detail}. reason includes timeout and max_distance from limits",
+    "behavior.interrupted": "payload: {behavior, elapsed_s, travelled_m, position, by} where by is directive | stop | match_end"
   }
 }

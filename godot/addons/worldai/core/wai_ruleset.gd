@@ -53,5 +53,36 @@ func resolve(_intents: Dictionary, _state: WaiWorldState, _rng: RandomNumberGene
 	return []
 
 
+## Real-time games (see WaiMatchRunner): the world runs every physics tick and
+## each actor decides on its own clock, instead of the next_step()/resolve() turns.
+## resolve() is then called with one actor's intent at a time.
+func is_realtime() -> bool:
+	return false
+
+
+## Real-time: should this committed event wake the actor for a new decision?
+## Default: its behaviour ended on its own, or its intent was rejected.
+func wakes(actor_id: String, event: WaiEvent) -> bool:
+	if event.actor != actor_id:
+		return false
+	match event.type:
+		"behavior.finished", "behavior.failed", "intent.rejected":
+			return true
+		"behavior.interrupted":
+			return event.payload.get("by", "") != "directive"
+	return false
+
+
+## Real-time: seconds until an actor that set no wake_after_ms is asked again.
+func default_wake_s() -> float:
+	return 10.0
+
+
+## Real-time: true when the action needs the actor's body, so the mind may not
+## use it while a behaviour holds the body (the behaviour itself may).
+func holds_body(_action: String) -> bool:
+	return false
+
+
 func result(_state: WaiWorldState) -> Dictionary:
 	return {}

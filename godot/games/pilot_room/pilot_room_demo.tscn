@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://games/pilot_room/pilot_room_demo.gd" id="1"]
+
+[node name="PilotRoomDemo" type="Node3D"]
+script = ExtResource("1")

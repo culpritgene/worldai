@@ -12,13 +12,30 @@ Design: [AI-actor framework architecture (Godot)](https://claude.ai/artifact/65b
 | --- | --- |
 | `protocol/` | JSON Schemas for event log lines and the Actor Protocol (Godot to mind service). The source of truth |
 | `godot/addons/worldai/` | The framework as a Godot 4.7 plugin, typed GDScript: event log, world state, ruleset base, match runner with sequential/simultaneous steps, live deadlines and lockstep mode, role capability checks, fallbacks, replay, script and LLM controllers, mind client |
-| `godot/games/color_vote/` | A tiny game that exercises the pipeline in tests |
+| `godot/games/color_vote/` | A tiny turn-based game that exercises the pipeline in tests |
+| `godot/games/pilot_room/` | The 3D real-time pilot described below |
 | `mind/` | Python mind service (uv): Actor Protocol server on loopback with a per-run token, budget ledger, a no-model `random_legal` mind |
 | `tools/test.sh` | Runs Godot headless tests, Python tests, the log contract test, and an end-to-end match with Godot talking to the mind service |
 
 ```sh
 GODOT=/Applications/Godot.app/Contents/MacOS/Godot tools/test.sh
 ```
+
+### Pilot: a mind steering a 3D character
+
+`godot/games/pilot_room/` is a small real-time game where one character has to put a gem on a pedestal behind a locked door. It exercises the two-layer controller from the [interfaces doc](https://claude.ai/artifact/87dk1sB3iFenyh5qF8JHyN):
+
+- **System 2, the mind** decides rarely. It is asked only when something wakes it (a behaviour ended, an intent was rejected, or a timer it set), and answers with one intent: a game action, or a directive that starts, adjusts or stops a behaviour.
+- **System 1, behaviours** (`godot/addons/worldai/behaviors/`) run in the engine every physics tick with no model call: `go_to` (navigation-mesh pathfinding and steering) and `interact` (walk up, then act). They end with a report (`finished`, `failed` with a reason such as `blocked` by the door, or `interrupted`), and limits such as a timeout guarantee a report comes. Anything a behaviour does to the world passes the same role and rule checks as the mind's own intents.
+
+The behaviours here are classical (pathfinding plus a scripted routine), not trained policies. `WaiBehavior` is the seam where a learned policy would plug in.
+
+```sh
+tools/run_pilot.sh script   # scripted mind: runs with no model and no setup
+tools/run_pilot.sh          # Claude decides; needs `ant auth login` or ANTHROPIC_API_KEY
+```
+
+Opening `godot/` in the editor and pressing Play runs the scripted version. Each run writes its event log under Godot's user data folder, and the path is printed at the end.
 
 ## Getting the reference repos
 

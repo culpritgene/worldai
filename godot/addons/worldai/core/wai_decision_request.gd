@@ -10,6 +10,10 @@ var actor_id: String
 var observation: Dictionary = {}
 ## Action specs: {name, description, args (JSON Schema)}. See protocol/actor_protocol.schema.json.
 var actions: Array[Dictionary] = []
+## Behaviour specs the actor may start now: {name, description, args (JSON Schema)}.
+var behaviors: Array[Dictionary] = []
+## Name of the behaviour running when this was issued, or "". adjust and stop need one.
+var running_behavior: String = ""
 ## Wall-clock wait in ms; 0 = wait until answered (lockstep).
 var deadline_ms: int = 0
 var issued_at_ms: int = 0
@@ -44,8 +48,20 @@ func action_names() -> PackedStringArray:
 	return names
 
 
+func behavior_names() -> PackedStringArray:
+	var names := PackedStringArray()
+	for b in behaviors:
+		names.append(b["name"])
+	return names
+
+
 func to_protocol(mind: String) -> Dictionary:
-	return {
+	var d := {
 		"type": "decide", "decision_id": decision_id, "actor_id": actor_id, "mind": mind,
 		"observation": observation, "actions": actions, "deadline_ms": deadline_ms,
 	}
+	if not behaviors.is_empty():
+		d["behaviors"] = behaviors
+	if running_behavior != "":
+		d["running_behavior"] = running_behavior
+	return d

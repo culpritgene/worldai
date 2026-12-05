@@ -28,12 +28,19 @@ def sample_args(schema: dict[str, Any], rng: random.Random) -> dict[str, Any]:
 
 
 class RandomLegalMind(Mind):
-    """Baseline with no model: picks a random offered action with valid-looking args."""
+    """Baseline with no model: picks a random offered action or behaviour with valid-looking args."""
 
     def __init__(self, actor_id: str, seed: int | None = None) -> None:
         super().__init__(actor_id)
         self.rng = random.Random(seed if seed is not None else actor_id)
 
     async def decide(self, request: Decide) -> tuple[IntentBody, Usage]:
-        spec = self.rng.choice(request.actions)
-        return IntentBody(action=spec.name, args=sample_args(spec.args, self.rng)), Usage()
+        # A behaviour is as likely as an action; a running one is sometimes stopped.
+        if request.running_behavior and self.rng.random() < 0.2:
+            return IntentBody(action="", args={}, kind="directive", op="stop"), Usage()
+        pool = [(s, False) for s in request.actions] + [(s, True) for s in request.behaviors]
+        spec, is_behavior = self.rng.choice(pool)
+        args = sample_args(spec.args, self.rng)
+        if is_behavior:
+            return IntentBody(action=spec.name, args=args, kind="directive", op="start"), Usage()
+        return IntentBody(action=spec.name, args=args), Usage()

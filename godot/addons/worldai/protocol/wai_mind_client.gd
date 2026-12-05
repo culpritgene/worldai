@@ -81,5 +81,9 @@ func _handle(text: String) -> void:
 				req.fulfill(WaiIntent.from_dict(msg.get("intent", {})))
 		"error":
 			push_warning("mind error: %s" % msg.get("message", ""))
+			var failed: WaiDecisionRequest = _pending.get(msg.get("decision_id", ""))
+			if failed:  # no answer is coming: let the runner fall back now instead of waiting out the deadline
+				_pending.erase(failed.decision_id)
+				failed.close()
 		_:
 			push_warning("mind: unknown message type %s" % msg.get("type", ""))

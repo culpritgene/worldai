@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://worldai.local/protocol/actor_protocol.schema.json",
+  "title": "Actor Protocol v1",
+  "description": "Messages between the Godot runtime and the mind service over a localhost WebSocket. One JSON object per text frame, discriminated by `type`.",
+  "oneOf": [
+    {"$ref": "#/$defs/hello"},
+    {"$ref": "#/$defs/hello_ok"},
+    {"$ref": "#/$defs/decide"},
+    {"$ref": "#/$defs/intent"},
+    {"$ref": "#/$defs/perceive"},
+    {"$ref": "#/$defs/cancel"},
+    {"$ref": "#/$defs/error"}
+  ],
+  "$defs": {
+    "version": {"const": 1},
+    "action_spec": {
+      "type": "object",
+      "description": "An action an actor may take now. `args` is a JSON Schema object, so it can be handed to a model as a tool definition unchanged.",
+      "required": ["name", "description", "args"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+        "description": {"type": "string"},
+        "args": {"type": "object"}
+      }
+    },
+    "intent_body": {
+      "type": "object",
+      "required": ["action", "args"],
+      "additionalProperties": false,
+      "properties": {
+        "action": {"type": "string"},
+        "args": {"type": "object"},
+        "speech": {"type": "string", "description": "Optional public line spoken with the action."}
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_output_tokens": {"type": "integer", "minimum": 1},
+        "max_tool_calls": {"type": "integer", "minimum": 0}
+      }
+    },
+    "hello": {
+      "type": "object",
+      "required": ["type", "version", "token", "match_id"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "hello"},
+        "version": {"$ref": "#/$defs/version"},
+        "token": {"type": "string", "minLength": 16, "description": "Per-run secret shared out of band; the service drops the connection on mismatch."},
+        "match_id": {"type": "string"}
+      }
+    },
+    "hello_ok": {
+      "type": "object",
+      "required": ["type", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "hello_ok"},
+        "version": {"$ref": "#/$defs/version"},
+        "minds": {"type": "array", "items": {"type": "string"}, "description": "Mind kinds this service can run."}
+      }
+    },
+    "decide": {
+      "type": "object",
+      "required": ["type", "decision_id", "actor_id", "mind", "observation", "actions", "deadline_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "decide"},
+        "decision_id": {"type": "string"},
+        "actor_id": {"type": "string"},
+        "mind": {"type": "string", "description": "Which mind configuration drives this actor, e.g. random_legal or a named persona."},
+        "observation": {"type": "object"},
+        "actions": {"type": "array", "items": {"$ref": "#/$defs/action_spec"}, "minItems": 1},
+        "deadline_ms": {"type": "integer", "minimum": 0, "description": "Wall-clock time the runtime will wait; 0 means no deadline (lockstep)."},
+        "budget": {"$ref": "#/$defs/budget"}
+      }
+    },
+    "intent": {
+      "type": "object",
+      "required": ["type", "decision_id", "intent"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "intent"},
+        "decision_id": {"type": "string"},
+        "intent": {"$ref": "#/$defs/intent_body"},
+        "usage": {
+          "type": "object",
+          "properties": {
+            "input_tokens": {"type": "integer"},
+            "output_tokens": {"type": "integer"},
+            "cost_usd": {"type": "number"},
+            "latency_ms": {"type": "integer"}
+          }
+        }
+      }
+    },
+    "perceive": {
+      "type": "object",
+      "required": ["type", "actor_id", "events"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "perceive"},
+        "actor_id": {"type": "string"},
+        "events": {"type": "array", "items": {"$ref": "event.schema.json"}}
+      }
+    },
+    "cancel": {
+      "type": "object",
+      "required": ["type", "decision_id"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "cancel"},
+        "decision_id": {"type": "string"}
+      }
+    },
+    "error": {
+      "type": "object",
+      "required": ["type", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "error"},
+        "decision_id": {"type": "string"},
+        "message": {"type": "string"}
+      }
+    }
+  }
+}

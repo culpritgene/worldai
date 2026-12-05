@@ -1,0 +1,51 @@
+class_name WaiDecisionRequest
+extends RefCounted
+## One pending decision for one actor. A controller answers by calling fulfill();
+## answers after the request is closed (timeout, cancel) are ignored.
+
+signal fulfilled(request: WaiDecisionRequest)
+
+var decision_id: String
+var actor_id: String
+var observation: Dictionary = {}
+## Action specs: {name, description, args (JSON Schema)}. See protocol/actor_protocol.schema.json.
+var actions: Array[Dictionary] = []
+## Wall-clock wait in ms; 0 = wait until answered (lockstep).
+var deadline_ms: int = 0
+var issued_at_ms: int = 0
+var intent: WaiIntent = null
+var closed: bool = false
+
+
+func fulfill(p_intent: WaiIntent) -> void:
+	if closed:
+		return
+	intent = p_intent
+	closed = true
+	fulfilled.emit(self)
+
+
+func close() -> void:
+	closed = true
+
+
+func is_answered() -> bool:
+	return intent != null
+
+
+func expired(now_ms: int) -> bool:
+	return deadline_ms > 0 and now_ms - issued_at_ms >= deadline_ms
+
+
+func action_names() -> PackedStringArray:
+	var names := PackedStringArray()
+	for a in actions:
+		names.append(a["name"])
+	return names
+
+
+func to_protocol(mind: String) -> Dictionary:
+	return {
+		"type": "decide", "decision_id": decision_id, "actor_id": actor_id, "mind": mind,
+		"observation": observation, "actions": actions, "deadline_ms": deadline_ms,
+	}

@@ -1,0 +1,28 @@
+[project]
+name = "worldai-mind"
+version = "0.1.0"
+description = "Mind service for worldai: runs AI actors' minds, model calls, budgets and traces, and talks to Godot over the Actor Protocol."
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.8",
+    "websockets>=13",
+]
+
+[project.scripts]
+worldai-mind = "worldai_mind.server:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "jsonschema>=4.23",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/worldai_mind"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

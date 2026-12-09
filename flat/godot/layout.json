@@ -1,0 +1,67 @@
+{
+  "_comment": "Plan coordinates in metres, seen from above: x runs from right to left when you stand at the balcony looking into the flat (so with the balcony behind you, the sofa wall is on your right at x=0), z runs from the balcony (z=0) towards the hallway. rot is yaw in degrees; 0 means the object's front faces +z (away from the balcony), 90 faces +x (towards the kitchen wall), -90 faces -x (towards the sofa wall), 180 faces the balcony. Edit this file to fix the layout; no code changes needed.",
+  "ceiling": 2.8,
+  "wall_thickness": 0.12,
+  "spawn": {
+    "pos": [1.8, 1.9],
+    "rot": 0
+  },
+  "floors": [
+    {"rect": [0.0, 0.0, 4.35, 6.6], "mat": "oak"},
+    {"rect": [3.35, 4.1, 4.35, 6.6], "mat": "terrazzo", "y": 0.004},
+    {"rect": [0.0, 6.6, 1.4, 9.4], "mat": "oak"},
+    {"rect": [-0.25, -1.65, 4.0, -0.06], "mat": "tile", "ceiling": false}
+  ],
+  "walls": [
+    {"a": [3.7, 0.0], "b": [0.0, 0.0], "openings": [ { "from": 0.97, "to": 2.53, "bottom": 0.0, "top": 2.32 } ]},
+    {"a": [0.0, 0.0], "b": [0.0, 9.4], "openings": [ { "from": 6.88, "to": 7.72, "top": 2.16 }, { "from": 8.18, "to": 9.02, "top": 2.16 } ]},
+    {"a": [0.0, 9.4], "b": [1.4, 9.4]},
+    {"a": [1.4, 9.4], "b": [1.4, 6.6], "openings": [ { "from": 0.58, "to": 1.42, "top": 2.16 } ]},
+    {"a": [1.4, 6.6], "b": [4.35, 6.6]},
+    {"a": [4.35, 6.6], "b": [4.35, 4.1]},
+    {"a": [4.35, 4.1], "b": [3.7, 4.1]},
+    {"a": [3.7, 4.1], "b": [3.7, 0.0]},
+    {"a": [4.0, -1.65], "b": [-0.25, -1.65], "height": 1.05, "mat": "railing", "thickness": 0.06},
+    {"a": [4.0, -1.65], "b": [4.0, 0.0], "height": 2.8},
+    {"a": [-0.25, -1.65], "b": [-0.25, 0.0], "height": 2.8}
+  ],
+  "objects": [
+    {"type": "balcony_door", "pos": [1.95, -0.06], "rot": 0},
+    {"type": "cat_tree_boxes", "pos": [0.75, 0.32], "rot": 0},
+    {"type": "cat_tree_baskets", "pos": [3.2, 0.38], "rot": 0},
+    {"type": "treadmill", "pos": [0.55, 1.4], "rot": 0},
+    {"type": "radiator", "pos": [0.07, 1.1], "rot": 90},
+    {"type": "panel", "pos": [0.065, 1.3], "rot": 90, "size": [2.2, 1.55], "color": "#7a4f33"},
+    {"type": "molding_frame", "pos": [0.07, 3.1], "y": 1.15, "rot": 90},
+    {"type": "molding_frame", "pos": [0.07, 4.4], "y": 1.0, "rot": 90},
+    {"type": "molding_frame", "pos": [0.07, 5.6], "y": 1.0, "rot": 90},
+    {"type": "sofa", "pos": [0.47, 3.12], "rot": 90},
+    {"type": "armchair", "pos": [0.45, 4.75], "rot": 110},
+    {"type": "desk", "pos": [3.34, 1.35], "rot": -90},
+    {"type": "laptop", "pos": [3.28, 1.5], "y": 0.74, "rot": -90},
+    {"type": "office_chair", "pos": [2.72, 1.35], "rot": 90},
+    {"type": "dining_table", "pos": [2.7, 3.35], "rot": -90},
+    {"type": "chair", "pos": [3.4, 3.0], "rot": -90},
+    {"type": "chair", "pos": [3.4, 3.75], "rot": -90},
+    {"type": "chair", "pos": [1.98, 3.0], "rot": 90},
+    {"type": "chair", "pos": [1.98, 3.75], "rot": 90},
+    {"type": "kitchen", "pos": [4.05, 5.35], "rot": -90},
+    {"type": "shelf", "pos": [2.95, 6.38], "rot": 180},
+    {"type": "fridge", "pos": [1.98, 6.25], "rot": 180},
+    {"type": "rug", "pos": [1.95, 5.1], "rot": 0},
+    {"type": "cat_bowl", "pos": [1.25, 6.35], "rot": 0},
+    {"type": "cat_bowl", "pos": [0.2, 6.3], "rot": 0},
+    {"type": "shoe_rack", "pos": [1.23, 7.25], "rot": -90},
+    {"type": "dresser_mirror", "pos": [0.7, 9.1], "rot": 180},
+    {"type": "interior_door_tape", "pos": [0.0, 7.3], "rot": 90, "title": "Denis's room", "message": "Your room isn't built yet. Send photos when you can get in."},
+    {"type": "interior_door", "pos": [0.0, 8.6], "rot": 90, "title": "Bathroom", "message": "Bathroom isn't built yet."},
+    {"type": "interior_door_tape", "pos": [1.4, 8.4], "rot": -90, "title": "Bedroom", "message": "Session in progress. Better not disturb."},
+    {"type": "chandelier", "pos": [2.3, 3.3], "y": 2.8, "rot": 0},
+    {"type": "pendant", "pos": [0.7, 8.0], "y": 2.8, "rot": 0}
+  ],
+  "cats": [
+    {"name": "Black cat", "fur": "#0b0b0d", "white": "#0b0b0d", "collar": "#3d8fe0", "pos": [1.5, 4.6]},
+    {"name": "Tuxedo cat", "fur": "#0c0c0e", "white": "#e8e6e0", "collar": "#c0262b", "pos": [2.5, 1.2]},
+    {"name": "Tabby cat", "fur": "tabby", "white": "#e9dccb", "collar": "#e58bb5", "pos": [1.1, 2.4]}
+  ]
+}

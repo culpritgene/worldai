@@ -78,7 +78,7 @@ This needs a display. On a headless Linux box, wrap the command in `xvfb-run`. F
 
 ### Characters and poses
 
-Denis and the cats are low-poly figures with *rigid skinning*: each body part follows exactly one bone. Every bone points straight up, so bone rotations read like plain joint angles ("thigh -90 degrees forward, knee +90"). Each pose is a few keyframes in the Blender script, exported as a glTF animation through NLA tracks. Godot loops them on an AnimationPlayer. Denis has 19 animations: Idle, Walk, Run, Sit, SitRelaxed, SitType, Lie, LieSide, Mirror, Reach, Wash, Pet, Lean, Open, Wave, Stretch, SitFloor, Think, Dance. The cat has 7: Idle, Walk, Sit, Loaf, Sleep, Sprawl, Petted.
+Denis and the cats have smooth skins made by blending balls and ellipsoids (Blender metaballs) into one surface per body part group: torso with head, each limb, tail, hair, beard. Each vertex is weighted to the nearest bones, so elbows, knees and the cat's spine bend softly. Small details (eyes, ears, whiskers, collar) are rigid parts on the head bone. Every bone points straight up, so bone rotations read like plain joint angles ("thigh -90 degrees forward, knee +90"). Each pose is a few keyframes in the Blender script, exported as a glTF animation through NLA tracks. Godot loops them on an AnimationPlayer. Denis has 19 animations: Idle, Walk, Run, Sit, SitRelaxed, SitType, Lie, LieSide, Mirror, Reach, Wash, Pet, Lean, Open, Wave, Stretch, SitFloor, Think, Dance. The cat has 7: Idle, Walk, Sit, Loaf, Sleep, Sprawl, Petted.
 
 Interactions work through anchors. Each object defines where Denis should stand or sit and which way he should face. He glides there, plays the pose, and an action can toggle a door, lid, tap or light along the way. Animated parts (fridge doors, laptop lid, balcony sashes, tap) are named pivot empties authored in Blender. Cat napping spots are empties named `CatSpot_*`, so a new piece of furniture gets cat spots just by adding empties in Blender.
 
@@ -91,7 +91,7 @@ Interactions work through anchors. Each object defines where Denis should stand 
 - Building the flat from a JSON floor plan keeps fitting it to photos cheap: move numbers, rerun.
 
 **Weak**
-- Likeness from photos is limited when everything is built from primitives. The room layout, colours and furniture read correctly. Faces, fabrics and the cats' exact markings do not. Real likeness would need hand modelling, photogrammetry or an image-to-3D model for the hero assets (Denis, the cats, the sofa covers).
+- Likeness from photos is limited when everything is built from code. The characters are stylised, not realistic. The room layout, colours and furniture read correctly. Faces, fabrics and the cats' exact markings do not. Real likeness would need hand modelling, photogrammetry or an image-to-3D model for the hero assets (Denis, the cats, the sofa covers).
 - There is no IK, so hands and feet only approximately touch surfaces, and poses are tuned by eye against screenshots.
 - Room dimensions here are estimated from the photos, so expect errors of 20 to 50 cm (see below).
 - Interactions are scripted anchors, not physics. Nothing can be picked up or knocked over yet.

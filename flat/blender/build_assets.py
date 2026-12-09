@@ -137,6 +137,69 @@ def export(name, animations=False):
     print("exported", path)
 
 
+# --------------------------------------------------------------------------- organic meshes
+
+MB_K = 0.575  # an isolated metaball's surface sits at 0.575 x its radius (threshold 0.6)
+
+
+def ball(c, r):
+    return ("ball", tuple(c), r)
+
+
+def ell(c, semi, rot=(0, 0, 0)):
+    return ("ell", tuple(c), tuple(semi), rot)
+
+
+def tube(points, radii, step=None):
+    """Balls along a polyline with interpolated radii: a smooth tapered limb."""
+    out = []
+    for i in range(len(points) - 1):
+        a, b = Vector(points[i]), Vector(points[i + 1])
+        ra, rb = radii[i], radii[i + 1]
+        n = max(1, int((b - a).length / (step or min(ra, rb) * 0.6)))
+        for k in range(n):
+            t = k / n
+            out.append(ball(a.lerp(b, t), ra + (rb - ra) * t))
+    out.append(ball(points[-1], radii[-1]))
+    return out
+
+
+def metaball_bmesh(elems, res, smooth=2):
+    """Blend the elements into one smooth surface (Blender metaballs) and return it as a bmesh."""
+    mb = bpy.data.metaballs.new("Blob")
+    mb.resolution = res
+    mb.threshold = 0.6
+    ob = link(bpy.data.objects.new("Blob", mb))
+    for e in elems:
+        el = mb.elements.new()
+        el.co = e[1]
+        if e[0] == "ball":
+            el.radius = e[2] / MB_K
+        else:
+            el.type = "ELLIPSOID"
+            el.radius = 1.0
+            el.size_x, el.size_y, el.size_z = (v / 0.56 for v in e[2])
+            el.rotation = Euler(e[3]).to_quaternion()
+    dg = bpy.context.evaluated_depsgraph_get()
+    dg.update()
+    ev = ob.evaluated_get(dg)
+    bm = bmesh.new()
+    bm.from_mesh(ev.to_mesh())
+    ev.to_mesh_clear()
+    bpy.data.objects.remove(ob)
+    bpy.data.metaballs.remove(mb)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=res * 0.1)
+    for _ in range(smooth):
+        bmesh.ops.smooth_vert(bm, verts=bm.verts, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    return bm
+
+
+def _seg_dist(p, a, b):
+    ab = b - a
+    t = max(0.0, min(1.0, (p - a).dot(ab) / max(ab.length_squared, 1e-9)))
+    return (p - (a + ab * t)).length
+
+
 # --------------------------------------------------------------------------- rigged characters
 
 
@@ -166,6 +229,35 @@ class Rig:
         for f in faces:
             f.material_index = mi
             f.smooth = sm if smooth is None else smooth
+
+    def organic(self, elems, segments, material_fn, res=0.012, sigma=0.03, smooth=2):
+        """One smooth skin from blended balls/ellipsoids. segments: {bone: (a, b)} line segments the
+        skin follows; each vertex is weighted to the nearest ones, blending softly across joints.
+        material_fn(point) -> material picks the surface material by position (clothes, markings)."""
+        src = metaball_bmesh(elems, res, smooth)
+        segs = [(self.bone_names.index(b), Vector(a), Vector(c)) for b, (a, c) in segments.items()]
+        vmap = {}
+        for v in src.verts:
+            nv = self.bm.verts.new(v.co)
+            ds = [(_seg_dist(v.co, a, c), gi) for gi, a, c in segs]
+            dmin = min(d for d, _ in ds)
+            ws = sorted(((math.exp(-(d - dmin) / sigma), gi) for d, gi in ds), reverse=True)[:3]
+            ws = [(w, gi) for w, gi in ws if w > 0.03]
+            tot = sum(w for w, _ in ws)
+            for w, gi in ws:
+                nv[self.dl][gi] = w / tot
+            vmap[v] = nv
+        for f in src.faces:
+            try:
+                nf = self.bm.faces.new([vmap[v] for v in f.verts])
+            except ValueError:
+                continue
+            m = material_fn(f.calc_center_median())
+            if m not in self.mats:
+                self.mats.append(m)
+            nf.material_index = self.mats.index(m)
+            nf.smooth = True
+        src.free()
 
     def chain(self, bone, points, radius, material):
         """Spheres along a polyline (tails, hair locks)."""
@@ -292,49 +384,80 @@ def build_denis():
             (f"foot_{s}", f"shin_{s}", (0.1 * x, 0, 0.08)),
         ]
     r = Rig("Denis", bones)
-    r.add("sphere", "hips", (0.38, 0.26, 0.24), (0, 0, 0.95), material=pants)
-    r.add("sphere", "spine", (0.42, 0.31, 0.40), (0, -0.01, 1.14), material=shirt)
-    r.add("sphere", "chest", (0.46, 0.29, 0.34), (0, 0, 1.33), material=shirt)
-    r.add("cyl", "neck", (0.12, 0.12, 0.12), (0, 0, 1.49), material=skin)
-    # head
-    r.add("sphere", "head", (0.19, 0.215, 0.25), (0, -0.005, 1.645), material=skin)
-    r.add("sphere", "head", (0.035, 0.05, 0.05), (0, -0.11, 1.635), material=skin)  # nose
-    for x in (0.042, -0.042):
-        r.add("sphere", "head", (0.024, 0.02, 0.018), (x, -0.098, 1.675), material=eye, segs=8)
-        r.add("box", "head", (0.05, 0.01, 0.01), (x, -0.1, 1.70), material=hair)    # brows
-    r.add("sphere", "head", (0.2, 0.16, 0.13), (0, -0.045, 1.56), material=hair)   # beard
-    r.add("sphere", "head", (0.09, 0.04, 0.025), (0, -0.103, 1.612), material=hair)  # moustache
-    # curly hair: shell of small blobs, open at the face, falling to the shoulders
-    c = Vector((0, 0.01, 1.665))
-    for i in range(14):
-        for j in range(9):
-            th = 2 * math.pi * i / 14
-            ph = math.pi * (0.05 + 0.85 * j / 8)
-            d = Vector((math.sin(ph) * math.sin(th), -math.sin(ph) * math.cos(th), math.cos(ph)))
-            p = c + Vector((d.x * 0.125, d.y * 0.135, d.z * 0.15))
-            if d.y < -0.35 and d.z < 0.55:  # face opening
-                continue
-            jitter = 0.012 * math.sin(i * 7.3 + j * 3.1)
-            r.add("ico", "head", (0.085 + jitter,) * 3, p, material=hair)
-    for i in range(12):  # locks down to the shoulders
-        th = math.pi * (0.25 + 1.5 * i / 11)
-        x, y = 0.12 * math.sin(th), 0.11 * -math.cos(th) + 0.02
-        if y < -0.06:
+    lips = mat("Lips", (0.6, 0.35, 0.33), 0.6)
+    white = mat("EyeWhite", (0.93, 0.93, 0.9), 0.3)
+    # torso + neck + head: one skin
+    r.organic(
+        [ell((0, 0, 0.96), (0.175, 0.125, 0.11)), ell((0, -0.025, 1.12), (0.195, 0.16, 0.17)),
+         ell((0, -0.005, 1.31), (0.195, 0.135, 0.15)), ell((0, 0.005, 1.41), (0.235, 0.1, 0.065)),
+         *tube([(0, 0.005, 1.44), (0, -0.005, 1.55)], [0.056, 0.052]),
+         ell((0, -0.005, 1.655), (0.085, 0.098, 0.115)), ell((0, -0.03, 1.59), (0.068, 0.072, 0.06)),
+         ell((0, -0.075, 1.695), (0.062, 0.022, 0.016)),                      # brow ridge
+         *tube([(0, -0.092, 1.672), (0, -0.112, 1.632)], [0.012, 0.019]),     # nose
+         ball((0.088, 0.005, 1.648), 0.024), ball((-0.088, 0.005, 1.648), 0.024)],  # ears
+        {"hips": ((0, 0, 0.9), (0, 0, 1.01)), "spine": ((0, 0, 1.04), (0, 0, 1.23)),
+         "chest": ((0, 0, 1.27), (0, 0, 1.44)), "neck": ((0, 0, 1.48), (0, 0, 1.53)),
+         "head": ((0, 0, 1.57), (0, 0, 1.76))},
+        lambda p: skin if p.z > 1.47 else (shirt if p.z > 0.985 else pants), res=0.011, sigma=0.03)
+    # curly hair: a lumpy mass of small blobs over the skull, falling to the shoulders
+    import random
+    rng = random.Random(7)
+    c = Vector((0, 0.012, 1.67))
+    curls = []
+    while len(curls) < 230:
+        d = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1))).normalized()
+        if d.y < -0.25 and d.z < 0.62:      # keep the face clear
             continue
-        r.chain("head", [(x, y, 1.62), (x * 1.15, y * 1.1 + 0.01, 1.52), (x * 1.25, y * 1.15 + 0.02, 1.45)],
-                0.07, hair)
+        if d.z < -0.55:
+            continue
+        k = rng.uniform(0.98, 1.2)
+        curls.append(ball(c + Vector((d.x * 0.1 * k, d.y * 0.112 * k, d.z * 0.125 * k)), rng.uniform(0.026, 0.038)))
+    while len(curls) < 400:                 # locks around the neck, down to the shoulders
+        th = rng.uniform(math.pi * 0.22, math.pi * 1.78)
+        z = rng.uniform(1.45, 1.62)
+        rad = rng.uniform(0.095, 0.14) * (1.0 + (1.62 - z) * 0.9)
+        x, y = rad * math.sin(th), -rad * math.cos(th) + 0.02
+        if y < -0.075:
+            continue
+        curls.append(ball((x, y, z), rng.uniform(0.024, 0.036)))
+    r.organic(curls, {"head": ((0, 0, 1.57), (0, 0, 1.76))}, lambda p: hair, res=0.009, smooth=1)
+    # individual curls sitting on that mass, spaced so they stay distinct bumps
+    lumps = []
+    for e in curls:
+        p = Vector(e[1])
+        if any((p - Vector(q[1])).length < 0.036 for q in lumps):
+            continue
+        out = (p - Vector((0, 0.012, min(p.z, 1.67)))).normalized()
+        lumps.append(ball(p + out * 0.022, rng.uniform(0.017, 0.022)))
+    r.organic(lumps, {"head": ((0, 0, 1.57), (0, 0, 1.76))}, lambda p: hair, res=0.006, smooth=0)
+    # beard and moustache
+    r.organic([ell((0, -0.045, 1.568), (0.072, 0.062, 0.05)), ell((0.055, -0.01, 1.6), (0.03, 0.05, 0.05)),
+               ell((-0.055, -0.01, 1.6), (0.03, 0.05, 0.05)), ell((0, -0.07, 1.54), (0.04, 0.035, 0.03)),
+               ell((0.022, -0.098, 1.612), (0.026, 0.012, 0.011), (0, D(-12), 0)),
+               ell((-0.022, -0.098, 1.612), (0.026, 0.012, 0.011), (0, D(12), 0))],
+              {"head": ((0, 0, 1.57), (0, 0, 1.76))}, lambda p: hair, res=0.007, smooth=1)
+    r.add("sphere", "head", (0.04, 0.012, 0.01), (0, -0.118, 1.597), material=lips, segs=8)
+    for x in (0.034, -0.034):
+        r.add("sphere", "head", (0.032, 0.02, 0.021), (x, -0.106, 1.668), material=white, segs=10)
+        r.add("sphere", "head", (0.015, 0.008, 0.015), (x, -0.114, 1.668), material=eye, segs=8)
+        r.add("sphere", "head", (0.048, 0.014, 0.011), (x * 1.05, -0.113, 1.692), rot=(0, D(8 if x > 0 else -8), 0),
+              material=hair, segs=8)
     for s, x in (("L", 1), ("R", -1)):
-        r.add("cyl", f"upperarm_{s}", (0.135, 0.135, 0.17), (sx * x, 0, 1.36), material=shirt)
-        r.add("sphere", f"upperarm_{s}", (0.15, 0.15, 0.12), (sx * x * 0.95, 0, 1.42), material=shirt)
-        r.add("cyl", f"upperarm_{s}", (0.095, 0.095, 0.26), (sx * x, 0, 1.25), material=skin)
-        r.add("sphere", f"forearm_{s}", (0.09, 0.09, 0.09), (sx * x, 0, 1.15), material=skin)
-        r.add("cyl", f"forearm_{s}", (0.08, 0.08, 0.25), (sx * x, 0, 1.02), material=skin)
-        r.add("sphere", f"hand_{s}", (0.06, 0.08, 0.13), (sx * x, -0.005, 0.84), material=skin)
-        r.add("sphere", f"thigh_{s}", (0.18, 0.18, 0.16), (0.1 * x, 0, 0.88), material=pants)
-        r.add("cyl", f"thigh_{s}", (0.165, 0.165, 0.42), (0.1 * x, 0, 0.71), material=pants)
-        r.add("sphere", f"shin_{s}", (0.13, 0.13, 0.1), (0.1 * x, 0, 0.5), material=pants)
-        r.add("cyl", f"shin_{s}", (0.12, 0.12, 0.42), (0.1 * x, 0, 0.29), material=pants)
-        r.add("box", f"foot_{s}", (0.11, 0.26, 0.08), (0.1 * x, -0.05, 0.04), material=shoes)
+        X = sx * x
+        r.organic(
+            [*tube([(X * 0.96, 0, 1.42), (X, 0, 1.3), (X, 0, 1.16), (X, -0.005, 0.93)], [0.064, 0.056, 0.044, 0.032]),
+             *tube([(X * 0.96, 0, 1.43), (X, 0, 1.25)], [0.07, 0.066]),          # t-shirt sleeve
+             ell((X, -0.008, 0.845), (0.026, 0.042, 0.062))],
+            {f"upperarm_{s}": ((X, 0, 1.43), (X, 0, 1.18)), f"forearm_{s}": ((X, 0, 1.12), (X, 0, 0.93)),
+             f"hand_{s}": ((X, 0, 0.89), (X, 0, 0.78))},
+            lambda p: shirt if p.z > 1.235 else skin, res=0.008, sigma=0.022)
+        L = 0.1 * x
+        r.organic(
+            [*tube([(L, 0, 0.9), (L, 0, 0.52), (L, 0.005, 0.11)], [0.09, 0.064, 0.052]),
+             ell((L, -0.055, 0.045), (0.05, 0.125, 0.043))],
+            {f"thigh_{s}": ((L, 0, 0.92), (L, 0, 0.56)), f"shin_{s}": ((L, 0, 0.46), (L, 0, 0.12)),
+             f"foot_{s}": ((L, 0, 0.05), (L, -0.16, 0.03))},
+            lambda p: shoes if (p.z < 0.085 or (p.y < -0.07 and p.z < 0.1)) else pants, res=0.011, sigma=0.03)
     arm = r.build()
     arm.name = "Denis"
 
@@ -464,31 +587,59 @@ def build_cat():
             (f"backlow_{s}", f"back_{s}", (0.055 * x, 0.15, 0.09)),
         ]
     r = Rig("Cat", bones)
-    r.add("sphere", "pelvis", (0.17, 0.25, 0.165), (0, 0.09, 0.2), material=fur)
-    r.add("sphere", "chest", (0.165, 0.23, 0.165), (0, -0.07, 0.21), material=fur)
-    r.add("sphere", "chest", (0.10, 0.08, 0.12), (0, -0.165, 0.2), material=white)  # bib
-    r.add("sphere", "chest", (0.11, 0.2, 0.06), (0, -0.02, 0.135), material=white)   # belly
-    r.add("sphere", "neck", (0.11, 0.1, 0.12), (0, -0.17, 0.265), material=fur)
-    r.add("cyl", "neck", (0.115, 0.115, 0.022), (0, -0.175, 0.255), rot=(D(-35), 0, 0), material=collar, segs=14)
-    r.add("sphere", "neck", (0.025, 0.012, 0.025), (0, -0.225, 0.225), material=collar, segs=8)
-    r.add("sphere", "head", (0.13, 0.12, 0.11), (0, -0.22, 0.31), material=fur)
-    r.add("sphere", "head", (0.065, 0.05, 0.045), (0, -0.272, 0.293), material=white)  # muzzle
-    r.add("sphere", "head", (0.018, 0.012, 0.012), (0, -0.297, 0.307), material=nose, segs=8)
-    for x in (0.042, -0.042):
-        r.add("cone", "head", (0.05, 0.028, 0.065), (x, -0.215, 0.375), rot=(D(-8), 0, D(-14 if x > 0 else 14)),
-              material=fur, segs=6)
-        r.add("sphere", "head", (0.026, 0.016, 0.022), (x * 0.78, -0.272, 0.325), material=eye, segs=8)
-        r.add("sphere", "head", (0.007, 0.006, 0.019), (x * 0.78, -0.279, 0.325), material=pupil, segs=6)
+    inner = mat("EarInner", (0.45, 0.3, 0.3), 0.8)
+    whisk = mat("Whisker", (0.9, 0.9, 0.9), 0.5)
+
+    def body_mat(p):
+        if (p - Vector((0, -0.268, 0.288))).length < 0.034:            # muzzle
+            return white
+        if p.y < -0.105 and p.z < 0.235 and abs(p.x) < 0.05 and p.y > -0.2:   # bib
+            return white
+        if p.z < 0.15 and abs(p.x) < 0.05 and -0.12 < p.y < 0.12:     # belly
+            return white
+        return fur
+
+    r.organic(
+        [ell((0, 0.115, 0.2), (0.072, 0.1, 0.078)), ell((0, 0.01, 0.195), (0.076, 0.12, 0.08)),
+         ell((0, -0.09, 0.205), (0.068, 0.09, 0.08)),
+         *tube([(0, -0.14, 0.235), (0, -0.185, 0.285)], [0.052, 0.046]),
+         ell((0, -0.215, 0.31), (0.058, 0.054, 0.05)),
+         ball((0.03, -0.238, 0.296), 0.028), ball((-0.03, -0.238, 0.296), 0.028), ball((0, -0.263, 0.29), 0.024)],
+        {"pelvis": ((0, 0.2, 0.2), (0, 0.03, 0.2)), "chest": ((0, -0.03, 0.2), (0, -0.13, 0.21)),
+         "neck": ((0, -0.15, 0.24), (0, -0.18, 0.27)), "head": ((0, -0.2, 0.3), (0, -0.27, 0.3))},
+        body_mat, res=0.005, sigma=0.025)
     for s, x in (("L", 1), ("R", -1)):
-        r.add("sphere", f"front_{s}", (0.06, 0.07, 0.1), (0.05 * x, -0.11, 0.16), material=fur)
-        r.add("cyl", f"frontlow_{s}", (0.04, 0.04, 0.09), (0.05 * x, -0.11, 0.06), material=fur, segs=8)
-        r.add("sphere", f"frontlow_{s}", (0.045, 0.06, 0.03), (0.05 * x, -0.12, 0.015), material=white, segs=8)
-        r.add("sphere", f"back_{s}", (0.07, 0.1, 0.12), (0.055 * x, 0.13, 0.17), material=fur)
-        r.add("cyl", f"backlow_{s}", (0.04, 0.04, 0.09), (0.055 * x, 0.155, 0.06), material=fur, segs=8)
-        r.add("sphere", f"backlow_{s}", (0.045, 0.065, 0.03), (0.055 * x, 0.145, 0.015), material=white, segs=8)
-    r.chain("tail1", [(0, 0.2, 0.22), (0, 0.29, 0.27)], 0.04, fur)
-    r.chain("tail2", [(0, 0.29, 0.27), (0, 0.36, 0.34)], 0.036, fur)
-    r.chain("tail3", [(0, 0.36, 0.34), (0, 0.40, 0.42), (0, 0.405, 0.46)], 0.032, fur)
+        fx, bx = 0.048 * x, 0.052 * x
+        r.organic(
+            [*tube([(fx, -0.11, 0.2), (fx, -0.11, 0.12), (fx, -0.113, 0.04)], [0.036, 0.027, 0.02]),
+             ell((fx, -0.125, 0.017), (0.022, 0.032, 0.016))],
+            {f"front_{s}": ((fx, -0.11, 0.2), (fx, -0.11, 0.1)), f"frontlow_{s}": ((fx, -0.11, 0.08), (fx, -0.12, 0.0))},
+            lambda p: white if p.z < 0.045 else fur, res=0.004, sigma=0.012)
+        r.organic(
+            [ell((bx, 0.125, 0.17), (0.036, 0.062, 0.068)),
+             *tube([(bx, 0.15, 0.12), (bx, 0.158, 0.045)], [0.028, 0.02]),
+             ell((bx, 0.142, 0.017), (0.022, 0.036, 0.016))],
+            {f"back_{s}": ((bx, 0.13, 0.2), (bx, 0.15, 0.1)), f"backlow_{s}": ((bx, 0.15, 0.08), (bx, 0.15, 0.0))},
+            lambda p: white if p.z < 0.04 else fur, res=0.004, sigma=0.012)
+    tail = [(0, 0.19, 0.215), (0, 0.29, 0.27), (0, 0.36, 0.34), (0, 0.40, 0.42), (0, 0.405, 0.47)]
+    r.organic(tube(tail, [0.022, 0.02, 0.019, 0.018, 0.016]),
+              {"tail1": (tail[0], tail[1]), "tail2": (tail[1], tail[2]), "tail3": (tail[2], tail[4])},
+              lambda p: fur, res=0.004, sigma=0.015)
+    # collar with a tag, ears, eyes, nose, whiskers
+    r.add("cyl", "neck", (0.108, 0.108, 0.018), (0, -0.163, 0.26), rot=(D(-45), 0, 0), material=collar, segs=18)
+    r.add("sphere", "neck", (0.024, 0.012, 0.026), (0, -0.2, 0.213), material=collar, segs=8)
+    r.add("sphere", "head", (0.016, 0.011, 0.011), (0, -0.287, 0.298), material=nose, segs=8)
+    for x in (1, -1):
+        r.add("cone", "head", (0.058, 0.024, 0.058), (0.04 * x, -0.208, 0.368), rot=(D(-10), 0, D(-16 * x)),
+              material=fur, segs=3)
+        r.add("cone", "head", (0.038, 0.014, 0.04), (0.04 * x, -0.216, 0.364), rot=(D(-10), 0, D(-16 * x)),
+              material=inner, segs=3)
+        r.add("sphere", "head", (0.027, 0.014, 0.024), (0.027 * x, -0.262, 0.322), rot=(0, 0, D(18 * x)),
+              material=eye, segs=10)
+        r.add("sphere", "head", (0.007, 0.006, 0.02), (0.028 * x, -0.269, 0.322), material=pupil, segs=6)
+        for k in (-1, 0, 1):
+            r.add("box", "head", (0.07, 0.0015, 0.0015), (0.058 * x, -0.262, 0.29 + 0.006 * k),
+                  rot=(0, D(-12 * k * x), D(-14 * x)), material=whisk)
     arm = r.build()
     arm.name = "Cat"
 

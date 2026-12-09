@@ -41,6 +41,23 @@ func _run() -> void:
 	cam.global_position = Vector3(1.8, 1.6, 4.2)
 	cam.look_at(Vector3(4.1, 1.0, 5.4))
 	await _shot("03_kitchen_and_fridge")
+	# close-ups of the characters
+	cam.fov = 35
+	_place(Vector3(1.8, 0, 1.9), 0.0)
+	cam.global_position = Vector3(2.5, 1.3, 5.2)
+	cam.look_at(Vector3(1.8, 0.92, 1.9))
+	await _shot("00a_denis_front")
+	cam.global_position = Vector3(2.1, 1.68, 2.9)
+	cam.look_at(Vector3(1.8, 1.6, 1.9))
+	await _shot("00b_denis_face")
+	for i in 3:
+		var cp: Vector3 = cats[i].global_position
+		var f: Vector3 = cats[i].global_transform.basis.z
+		var side: Vector3 = cats[i].global_transform.basis.x
+		cam.global_position = cp + f * 0.75 + side * 0.45 + Vector3(0, 0.3, 0)
+		cam.look_at(cp + Vector3(0, 0.12, 0))
+		await _shot("00c_cat_%d" % i)
+	cam.fov = 75
 	player.camera.current = true
 
 	_place(Vector3(1.8, 0, 2.0), 0.0)

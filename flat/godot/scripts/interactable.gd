@@ -13,7 +13,7 @@ var state := {}
 
 static func kind_for(type: String) -> String:
 	match type:
-		"sofa": return "sofa"
+		"sofa", "sofa_short": return "sofa"
 		"armchair", "chair", "office_chair": return "seat"
 		"dining_table": return "table"
 		"laptop": return "laptop"
@@ -23,6 +23,7 @@ static func kind_for(type: String) -> String:
 		"balcony_door": return "balcony"
 		"interior_door", "interior_door_tape": return "door"
 		"treadmill": return "treadmill"
+		"bed": return "bed"
 	return ""
 
 
@@ -64,10 +65,10 @@ func setup(w: Node, k: String, a: Node3D, d: Dictionary) -> void:
 			water.global_position = origin.global_position - Vector3(0, 0.14, 0)
 			water.visible = false
 			state.water = water
-		"balcony":
-			state.open = false
 		"seat":
 			state.pose = "SitRelaxed" if d.get("type") == "armchair" else "Sit"
+		"door_open":
+			state.open = false
 
 
 ## Where Denis must be standing for this to be offered, and how close.
@@ -93,6 +94,10 @@ func focus() -> Dictionary:
 			return {"pos": to_global(Vector3(0, 0, 0.6)), "radius": 1.2}
 		"door":
 			return {"pos": to_global(Vector3(0, 0, 0.45)), "radius": 0.9}
+		"door_open":
+			return {"pos": global_position, "radius": 1.1}
+		"bed":
+			return {"pos": global_position, "radius": 1.7}
 		"treadmill":
 			return {"pos": global_position, "radius": 1.1}
 	return {"pos": global_position, "radius": 1.0}
@@ -121,10 +126,15 @@ func actions(player: Node3D) -> Array:
 		"mirror":
 			return [{"label": "Look in the mirror", "id": "look"}, {"label": "Wave at yourself", "id": "wave"}]
 		"balcony":
-			return [{"label": "Close balcony door" if state.open else "Open balcony door", "id": "toggle"},
-				{"label": "Look outside", "id": "look"}]
+			# the balcony door stays shut: 8th floor, and the cats must not get out there
+			return [{"label": "Look outside", "id": "look"}]
 		"door":
 			return [{"label": "Knock", "id": "knock"}]
+		"door_open":
+			return [{"label": "Close the door" if state.open else "Open the door", "id": "toggle"}]
+		"bed":
+			return [{"label": "Lie down", "id": "lie"}, {"label": "Sit on the edge", "id": "sit"},
+				{"label": "Curl up on your side", "id": "side"}]
 		"treadmill":
 			return [{"label": "Walk on the treadmill", "id": "walk"}]
 	return []
@@ -147,7 +157,8 @@ func perform(id: String, player: Node3D) -> void:
 			cat.start_petting(player)
 			player.enter_pose("Reach" if high else "Pet", pos, atan2(-d.x, -d.z), func(): cat.stop_petting())
 		"sofa:sit", "sofa:slouch":
-			var seats := [Vector3(-0.5, 0, -0.05), Vector3(0.5, 0, -0.05)]
+			var sx := 0.36 if data.get("type") == "sofa_short" else 0.5
+			var seats := [Vector3(-sx, 0, -0.05), Vector3(sx, 0, -0.05)]
 			var best: Vector3 = seats[0]
 			if to_global(seats[1]).distance_to(player.global_position) < to_global(seats[0]).distance_to(player.global_position):
 				best = seats[1]
@@ -194,12 +205,23 @@ func perform(id: String, player: Node3D) -> void:
 			player.enter_pose("Mirror", to_global(Vector3(0, 0, 0.78)), face)
 		"mirror:wave":
 			player.enter_pose("Wave", to_global(Vector3(0, 0, 0.85)), face)
-		"balcony:toggle":
-			_set_balcony(not state.open)
-			player.play_once("Open")
 		"balcony:look":
-			_set_balcony(true)
 			player.enter_pose("Lean", to_global(Vector3(0, 0, 0.5)), face)
+		"door_open:toggle":
+			state.open = not state.open
+			_tween_rot(asset.find_child("Leaf", true, false), "y", 100.0 if state.open else 0.0, 0.7)
+			var body: StaticBody3D = get_parent().get_node_or_null("Collision")
+			if body:
+				for cs in body.get_children():
+					cs.set_deferred("disabled", state.open)
+			player.play_once("Open")
+		"bed:lie":
+			player.enter_pose("Lie", to_global(Vector3(0.4, 0, -0.05)), global_rotation.y)
+		"bed:side":
+			player.enter_pose("LieSide", to_global(Vector3(0.4, 0.08, -0.05)), global_rotation.y)
+		"bed:sit":
+			var side := 1.0 if to_local(player.global_position).x >= 0 else -1.0
+			player.enter_pose("Sit", to_global(Vector3(side * 0.72, 0, 0.35)), global_rotation.y + side * PI / 2)
 		"door:knock":
 			player.play_once("Open")
 			world.hud.message("%s: %s" % [title, data.get("message", "Nobody answers.")])
@@ -254,12 +276,3 @@ func _set_tap(on: bool) -> void:
 	state.on = on
 	state.water.visible = on
 
-
-func _set_balcony(open: bool) -> void:
-	state.open = open
-	_tween_rot(asset.find_child("SashL", true, false), "y", -85.0 if open else 0.0, 1.0)
-	_tween_rot(asset.find_child("SashR", true, false), "y", 85.0 if open else 0.0, 1.0)
-	var body: StaticBody3D = get_parent().get_node_or_null("Collision")
-	if body:
-		for cs in body.get_children():
-			cs.set_deferred("disabled", open)

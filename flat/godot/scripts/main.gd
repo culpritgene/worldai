@@ -110,6 +110,41 @@ func _spawn_object(o: Dictionary) -> void:
 	root.position = Vector3(o.pos[0], o.get("y", 0.0), o.pos[1])
 	root.rotation.y = deg_to_rad(o.get("rot", 0.0))
 	add_child(root)
+	if type == "box":
+		# plain coloured block: wall protrusions, ceiling beams, simple stand-in furniture
+		var bmi := MeshInstance3D.new()
+		var bmesh := BoxMesh.new()
+		bmesh.size = Vector3(o.size[0], o.size[1], o.size[2])
+		bmi.mesh = bmesh
+		var bmat := StandardMaterial3D.new()
+		bmat.albedo_color = Color(o.get("color", "#edebe3"))
+		bmat.roughness = 0.85
+		bmi.material_override = bmat
+		bmi.position.y = o.size[1] / 2.0
+		root.add_child(bmi)
+		if o.get("hide_from_above", false):
+			bmi.add_to_group("ceiling")
+		if o.get("cat_spot", false):
+			var spot := Node3D.new()
+			spot.name = "CatSpot_" + str(o.get("note", "box")).replace(" ", "")
+			spot.position.y = o.size[1] + 0.01
+			root.add_child(spot)
+			cat_spots.append(spot)
+		if o.get("collide", true):
+			var bbody := StaticBody3D.new()
+			bbody.collision_layer = 1 if o.get("wall", false) else FURNITURE_LAYER
+			var bcs := CollisionShape3D.new()
+			var bshape := BoxShape3D.new()
+			bshape.size = bmesh.size
+			bcs.shape = bshape
+			bcs.position.y = o.size[1] / 2.0
+			bbody.add_child(bcs)
+			root.add_child(bbody)
+		return
+	if type == "light":
+		var lamp := _light(root, Vector3.ZERO, Color(o.get("color", "#ffe2b0")), o.get("energy", 0.6), o.get("range", 4.0), false)
+		lamp.name = "Light"
+		return
 	if type == "panel":
 		var mi := MeshInstance3D.new()
 		var bm := BoxMesh.new()
@@ -131,9 +166,11 @@ func _spawn_object(o: Dictionary) -> void:
 		cat_spots.append(spot)
 	match type:
 		"sofa":
-			_apply_sofa_material(root)
+			_apply_sofa_material(root, 0)
+		"sofa_short":
+			_apply_sofa_material(root, 1)
 		"chandelier":
-			_light(root, Vector3(0, -0.75, 0), Color(1.0, 0.86, 0.66), 0.9, 7.5, true)
+			_light(root, Vector3(0, -0.75, 0), Color(1.0, 0.86, 0.66), 0.6, 6.5, true)
 			_no_shadows(asset)
 		"pendant":
 			_light(root, Vector3(0, -0.85, 0), Color(1.0, 0.85, 0.65), 0.7, 4.5, true)
@@ -154,7 +191,16 @@ func _spawn_object(o: Dictionary) -> void:
 			surf.visible = false
 		"chair", "office_chair", "armchair":
 			chairs.append(root)
+		"vanity":
+			var glass: Node3D = asset.find_child("Mirror", true, false)
+			var vm := Mirror.new()
+			vm.size = Vector2(0.9, 0.8)
+			add_child(vm)
+			vm.global_transform = glass.global_transform.orthonormalized()
+			glass.visible = false
 	var kind := Interactable.kind_for(type)
+	if kind == "door" and o.get("opens", false):
+		kind = "door_open"
 	if kind != "":
 		var it := Interactable.new()
 		root.add_child(it)
@@ -208,9 +254,10 @@ func _local_aabb(node: Node, space: Node3D) -> AABB:
 	return result
 
 
-func _apply_sofa_material(root: Node3D) -> void:
+func _apply_sofa_material(root: Node3D, style: int) -> void:
 	var m := ShaderMaterial.new()
 	m.shader = preload("res://shaders/sofa.gdshader")
+	m.set_shader_parameter("style", style)
 	m.set_shader_parameter("sofa_origin", root.global_position)
 	m.set_shader_parameter("sofa_axis", root.global_transform.basis.x.normalized())
 	m.set_shader_parameter("sofa_front", root.global_transform.basis.z.normalized())
@@ -252,7 +299,7 @@ func random_floor_point() -> Vector3:
 		var p := Vector3(randf_range(r[0] + 0.3, r[2] - 0.3), 0.0, randf_range(r[1] + 0.3, r[3] - 0.3))
 		if is_floor_free(p):
 			return p
-	return Vector3(1.9, 0, 2.0)
+	return Vector3(1.4, 0, 2.0)
 
 
 func is_floor_free(p: Vector3, radius := 0.18) -> bool:

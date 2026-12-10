@@ -24,6 +24,7 @@ var first_person := false
 var posing := false
 var pose_exit: Callable
 var pose_return := Vector3.ZERO
+var pose_yaw := 0.0
 var one_shot := 0.0
 var focus_target: Node = null
 var input_enabled := true
@@ -209,6 +210,7 @@ func enter_pose(anim_name: String, pos: Vector3, yaw: float, on_exit: Callable =
 	if posing:
 		exit_pose(false)
 	posing = true
+	pose_yaw = yaw
 	pose_exit = on_exit
 	world.disturb_cats(pos)
 	pose_return = global_position

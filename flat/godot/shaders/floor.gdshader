@@ -1,4 +1,4 @@
-// Procedural floors: 0 = oak laminate planks, 1 = terrazzo, 2 = balcony tiles. World-space, no UVs needed.
+// Procedural floors: 0 = oak laminate planks, 1 = terrazzo, 2 = balcony tiles, 3 = large grey bathroom tiles. World-space, no UVs needed.
 shader_type spatial;
 uniform int kind = 0;
 uniform vec3 base_color : source_color = vec3(0.74, 0.55, 0.34);
@@ -36,6 +36,12 @@ void fragment() {
 		vec2 tile = fract(p / 0.6);
 		c *= 1.0 - 0.15 * max(step(0.99, tile.x), step(0.99, tile.y));
 		rough = 0.35;
+	} else if (kind == 3) {
+		vec2 tile = fract(p / 0.6);
+		float h = hash(floor(p / 0.6));
+		c = vec3(0.78, 0.78, 0.77) * (0.95 + 0.06 * h);
+		c *= 1.0 - 0.2 * max(step(0.99, tile.x), step(0.99, tile.y));
+		rough = 0.3;
 	} else {
 		vec2 tile = fract(p / 0.4);
 		float h = hash(floor(p / 0.4));

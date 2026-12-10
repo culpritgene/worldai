@@ -16,13 +16,10 @@ func build(layout: Dictionary) -> void:
 	skirting_mat.albedo_color = Color(0.05, 0.05, 0.05)
 	var h: float = layout.get("ceiling", 2.8)
 	var t: float = layout.get("wall_thickness", 0.12)
-	var ceiling_rects := []
 	for f in layout.floors:
 		_floor(f)
-		if f.get("ceiling", true):
-			ceiling_rects.append(f.rect)
-	for r in ceiling_rects:
-		_ceiling(r, h)
+		if f.get("ceiling", true) and f.mat != "terrazzo":
+			_ceiling(f.rect, f.get("ceiling_h", h))
 	for w in layout.walls:
 		_wall(w, h, t)
 	_city_view()
@@ -37,7 +34,7 @@ func _floor(f: Dictionary) -> void:
 	mi.mesh = pm
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://shaders/floor.gdshader")
-	mat.set_shader_parameter("kind", {"oak": 0, "terrazzo": 1, "tile": 2}.get(f.mat, 0))
+	mat.set_shader_parameter("kind", {"oak": 0, "terrazzo": 1, "tile": 2, "bath": 3}.get(f.mat, 0))
 	mi.material_override = mat
 	mi.position = Vector3(r[0] + size.x / 2, f.get("y", 0.0), r[1] + size.y / 2)
 	add_child(mi)
@@ -62,6 +59,7 @@ func _ceiling(r: Array, h: float) -> void:
 	m.albedo_color = Color(0.95, 0.95, 0.94)
 	mi.material_override = m
 	mi.position = Vector3(r[0] + size.x / 2, h, r[1] + size.y / 2)
+	mi.add_to_group("ceiling")
 	add_child(mi)
 
 

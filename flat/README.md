@@ -2,7 +2,9 @@
 
 A walkable copy of Denis's flat in Godot 4.5. You play as Denis. There are no game mechanics: you walk around, sit, lie down, open things, and pet the three cats. It doubles as a test of a scripted Blender to Godot pipeline. It lives in `flat/` and is kept apart from the worldai framework code.
 
-So far it covers the main room (dining table, sofa, armchair, desk, balcony door with two cat trees), the kitchen corner (counter with sink and tap, fridge, shelf) and the hallway (shoe rack, dresser with mirror, three closed doors). The bedrooms and bathroom are not built yet.
+So far it covers the main room (dining table, long striped sofa, armchair, desk, short sofa, balcony door with two cat trees), the kitchen end (counter with sink and tap, fridge, shelf), the hall (shoe rack, dresser with mirror), the side corridor, Denis's bedroom with its entry area, and the second bathroom with the corner tub and the kittens' enclosure. The smaller bedroom and the first bathroom are closed doors for now.
+
+![Top-down plan](docs/plan.jpg)
 
 ## Run it
 
@@ -26,19 +28,20 @@ To leave a pose, move or press E.
 
 | Object | Actions | Pose |
 | --- | --- | --- |
-| Sofa | sit, lie down, slouch | Sit, Lie, SitRelaxed |
+| Long sofa, short sofa | sit, lie down, slouch | Sit, Lie, SitRelaxed |
+| Bed | lie down, sit on the edge, curl up on your side | Lie, Sit, LieSide |
 | Armchair, dining chairs, office chair | sit | SitRelaxed, Sit |
 | Dining table | sit on the nearest chair, lean on the table | Sit, Lean |
 | Laptop (on the desk) | use it (sit and type), open or close the lid, turn the desk lamp on or off | SitType |
 | Fridge | open or close both doors (with a light inside), look inside | Reach |
 | Kitchen tap | turn the water on or off, wash your hands | Wash |
 | Hallway mirror | look in the mirror (it really reflects), wave at yourself | Mirror, Wave |
-| Balcony door | open or close both sashes (you can then step out onto the balcony), look outside | Lean |
+| Balcony door | look outside. It stays shut so the cats cannot get out | Lean |
 | Treadmill | walk on it | Walk |
-| Doors | knock | |
+| Doors | open or close (your bedroom, the second bathroom), knock on the others | |
 | Cats | pet. Crouches for a cat on the floor, reaches up for a cat on a shelf | Pet, Reach |
 
-There are three cats: black with a blue collar, tuxedo with a red collar, and a tabby with a pink collar. They wander around and hop onto their favourite spots (both cat trees, the sofa, the armchair, the desk, the counter, the dresser, the top of the fridge), where they loaf, sleep, sprawl or sit. If you pet one it sits, rubs its head and purrs. If you sit or lie down where a cat is napping, it gets up and leaves.
+There are three cats: black with a blue collar, tuxedo with a red collar, and a tabby with a pink collar. They wander around and hop onto their favourite spots (both cat trees, the sofa, the armchair, the desk, the counter, the dresser, the top of the fridge), where they loaf, sleep, sprawl or sit. If you pet one it sits, rubs its head and purrs. If you sit or lie down where a cat is napping, it gets up and leaves. Two visiting kittens stay in their enclosure in the second bathroom and can be petted there.
 
 ## Changing the layout
 
@@ -100,9 +103,10 @@ Building it in JavaScript (three.js) was not needed. Godot and Blender both scri
 
 ## Guesses that need checking
 
-These came from the photos and are the first things to correct in `layout.json`:
-- Main room: 3.7 m wide and 6.6 m from the balcony to the kitchen and fridge wall. Ceiling 2.8 m.
-- Kitchen: a 2.45 m counter in a recess on the left, about 0.65 m deep. The fridge stands against the far wall, between the shelf and the hallway opening.
-- Hallway: 1.4 m wide and 2.8 m long, with the dresser and mirror at its end. Your room's door and the bathroom door are on the right, the other bedroom is on the left.
-- The black desk with the monitor and laptops sits by the balcony in the main room. If it is really in your room, it moves once that room is built.
+The plan was drawn from photos, so sizes can be off by 20 to 50 cm. These are the first things to correct in `layout.json`:
+- Main room: 4.5 m wide and 8 m from the balcony wall to the kitchen end wall, ceiling 2.8 m, dropping to 2.55 m from the pier and pilaster onward. With the balcony behind you, the desk, short sofa, fridge and kitchen run along the left wall, and the treadmill, long sofa and armchair along the right wall.
+- The side corridor opens from the right wall between the armchair and the hall. Whether it really branches off there, and its length, are guesses.
+- Bedroom: 3.3 m by 4.9 m, headboard on the far wall from the door, desk by the curtain. The entry area with the cabinet and suitcases is 1.7 m by 1.3 m.
+- Second bathroom: 2.8 m by 2 m, to the left of the entry area. In this model it backs onto the plain corridor door, which may not match reality.
+- The front door is placed in the hall wall next to the kitchen. That is a guess.
 - The cats are called "Black cat", "Tuxedo cat" and "Tabby cat" until their real names are known.

@@ -3,7 +3,8 @@ shader_type spatial;
 uniform vec3 sofa_origin;
 uniform vec3 sofa_axis = vec3(1.0, 0.0, 0.0);   // along the sofa's length
 uniform vec3 sofa_front = vec3(0.0, 0.0, 1.0);  // direction the seat faces
-uniform float tapestry_from = 0.1;              // metres along the axis where the tapestry starts
+uniform float tapestry_from = 0.1;
+uniform int style = 0;                         // 0 = long sofa (cream stripes + tapestry), 1 = short sofa (grey blanket, orange stripes)              // metres along the axis where the tapestry starts
 varying vec3 wpos;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -15,7 +16,15 @@ void fragment() {
 	float t = dot(d, sofa_axis);
 	float s = d.y - dot(d, sofa_front);
 	vec3 c;
-	if (t > tapestry_from) {
+	if (style == 1) {
+		float b = fract(s / 0.5) * 20.0;
+		c = vec3(0.3, 0.3, 0.32);
+		if (b < 0.5 || (b > 1.0 && b < 1.4) || (b > 1.9 && b < 2.2)) c = vec3(0.93, 0.62, 0.2);
+		if (t > 0.45) {                               // the red-orange striped throw over the end by the fridge
+			float k = fract(t / 0.16) * 4.0;
+			c = k < 1.0 ? vec3(0.8, 0.2, 0.12) : (k < 2.0 ? vec3(0.95, 0.5, 0.1) : (k < 3.0 ? vec3(0.35, 0.33, 0.33) : vec3(0.93, 0.7, 0.2)));
+		}
+	} else if (t > tapestry_from) {
 		vec2 cell = floor(vec2(t, s) / 0.17);
 		float h = hash(cell);
 		vec3 pal[5] = {vec3(0.85, 0.55, 0.15), vec3(0.15, 0.35, 0.7), vec3(0.75, 0.25, 0.2), vec3(0.2, 0.55, 0.65), vec3(0.9, 0.8, 0.4)};

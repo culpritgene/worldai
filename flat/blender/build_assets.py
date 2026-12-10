@@ -682,12 +682,12 @@ def build_cat():
 # --------------------------------------------------------------------------- furniture
 
 
-def build_sofa():
+def build_sofa(name="sofa", w=1.95):
     reset()
     fab = mat("SofaFabric", (0.85, 0.82, 0.78), 0.95)
     frame = mat("SofaFrame", (0.05, 0.05, 0.05), 0.4, metal=0.5)
     root = empty("Sofa")
-    w, d = 1.95, 0.92
+    d = 0.92
     part("box", "Base", (w - 0.1, d - 0.05, 0.28), (0, 0, 0.2), material=fab, parent=root, bevel=0.02)
     part("box", "Seat", (w - 0.12, d - 0.2, 0.14), (0, -0.07, 0.4), material=fab, parent=root, bevel=0.05)
     part("box", "Back", (w - 0.12, 0.22, 0.5), (0, d / 2 - 0.14, 0.62), rot=(D(-10), 0, 0), material=fab,
@@ -697,10 +697,11 @@ def build_sofa():
         for y in (-1, 1):
             part("box", f"Leg{x}{y}", (0.05, 0.05, 0.62), (x * (w / 2 - 0.02), y * (d / 2 - 0.03), 0.31),
                  material=frame, parent=root)
-    empty("CatSpot_SofaL", (-0.55, -0.05, 0.47), parent=root)
-    empty("CatSpot_SofaR", (0.55, -0.05, 0.47), parent=root)
-    empty("CatSpot_SofaBack", (0.2, 0.3, 0.86), parent=root)
-    export("sofa")
+    tag = "Sofa" if name == "sofa" else "ShortSofa"
+    empty(f"CatSpot_{tag}L", (-w * 0.28, -0.05, 0.47), parent=root)
+    empty(f"CatSpot_{tag}R", (w * 0.28, -0.05, 0.47), parent=root)
+    empty(f"CatSpot_{tag}Back", (0.2, 0.3, 0.86), parent=root)
+    export(name)
 
 
 def build_armchair():
@@ -1124,7 +1125,7 @@ def build_misc():
     reset()
     root = empty("Rug")
     part("cyl", "Rug", (1.0, 0.75, 0.025), (0, 0, 0.0125), material=mat("Shag", (0.62, 0.64, 0.68), 1.0), parent=root,
-         segs=32)
+         segs=32, smooth=False)
     export("rug")
 
     reset()
@@ -1160,10 +1161,85 @@ def build_misc():
     export("cat_bowl")
 
 
+def build_bedroom():
+    # bed: low platform, wood headboard with a grey upholstered panel, teddy blanket over a blue sheet
+    reset()
+    wood = mat("BedWood", (0.3, 0.2, 0.13), 0.6)
+    root = empty("Bed")
+    w, L = 1.7, 2.1
+    part("box", "Platform", (w + 0.04, L + 0.04, 0.22), (0, 0, 0.13), material=wood, parent=root, bevel=0.01)
+    part("box", "Mattress", (w - 0.04, L - 0.1, 0.2), (0, 0, 0.34), material=mat("Sheet", (0.92, 0.92, 0.9), 0.9),
+         parent=root, bevel=0.04)
+    part("box", "BlueSheet", (w + 0.02, 1.95, 0.05), (0, -0.04, 0.435), material=mat("BlueSheet", (0.25, 0.37, 0.5), 0.95),
+         parent=root, bevel=0.02)
+    part("box", "Blanket", (w + 0.06, 1.5, 0.06), (0, -0.3, 0.46), material=mat("TeddyBlanket", (0.72, 0.68, 0.6), 1.0),
+         parent=root, bevel=0.025)
+    for x in (-0.42, 0.42):
+        part("box", f"Pillow{x}", (0.66, 0.4, 0.12), (x, 0.78, 0.5), rot=(D(8), 0, 0),
+             material=mat("Pillow", (0.78, 0.66, 0.78), 0.9), parent=root, bevel=0.05)
+    part("box", "Headboard", (w + 0.2, 0.06, 1.05), (0, L / 2 + 0.05, 0.525), material=wood, parent=root, bevel=0.01)
+    for i in range(4):
+        part("box", f"Pad{i}", (0.39, 0.05, 0.42), (-0.6 + i * 0.4, L / 2 + 0.01, 0.76),
+             material=mat("HeadboardPad", (0.22, 0.23, 0.26), 0.95), parent=root, bevel=0.02)
+    empty("CatSpot_BedFoot", (-0.45, -0.6, 0.5), parent=root)
+    empty("CatSpot_BedMiddle", (0.4, 0.0, 0.5), parent=root)
+    export("bed")
+
+    # corner bathtub
+    reset()
+    acrylic = mat("Acrylic", (0.96, 0.96, 0.97), 0.15)
+    root = empty("Bathtub")
+    part("cyl", "Tub", (1.5, 1.5, 0.58), (0, 0, 0.29), material=acrylic, parent=root, segs=32)
+    part("cyl", "Rim", (1.56, 1.56, 0.04), (0, 0, 0.59), material=acrylic, parent=root, segs=32)
+    part("cyl", "Basin", (1.25, 1.25, 0.02), (0, 0, 0.615), material=mat("TubInside", (0.8, 0.84, 0.88), 0.1),
+         parent=root, segs=32)
+    chrome = mat("Chrome", (0.8, 0.8, 0.82), 0.15, metal=1.0)
+    bar_between("Spout", (0.45, 0.45, 0.6), (0.36, 0.36, 0.72), 0.03, chrome, parent=root)
+    part("sphere", "ShowerHead", (0.1, 0.1, 0.03), (0.2, 0.6, 0.63), material=acrylic, parent=root)
+    empty("CatSpot_Bathtub", (-0.1, -0.1, 0.63), parent=root)
+    export("bathtub")
+
+    # vanity with sink, tap and a mirror
+    reset()
+    cab = mat("VanityWhite", (0.86, 0.86, 0.84), 0.5)
+    chrome = mat("Chrome", (0.8, 0.8, 0.82), 0.15, metal=1.0)
+    root = empty("Vanity")
+    part("box", "Cabinet", (0.9, 0.46, 0.78), (0, 0, 0.42), material=cab, parent=root, bevel=0.01)
+    part("box", "Top", (0.94, 0.5, 0.06), (0, 0, 0.84), material=mat("Ceramic", (0.97, 0.97, 0.97), 0.1), parent=root,
+         bevel=0.01)
+    part("box", "Basin", (0.6, 0.32, 0.01), (0, -0.03, 0.873), material=mat("TubInside", (0.8, 0.84, 0.88), 0.1), parent=root)
+    part("box", "Seam", (0.005, 0.005, 0.7), (0, -0.232, 0.42), material=mat("Line", (0.5, 0.5, 0.5)), parent=root)
+    bar_between("TapNeck", (0, 0.18, 0.87), (0, 0.18, 1.0), 0.03, chrome, parent=root)
+    bar_between("TapSpout", (0, 0.18, 0.99), (0, 0.06, 0.97), 0.025, chrome, parent=root)
+    part("box", "Mirror", (0.9, 0.01, 0.8), (0, 0.24, 1.55), material=mat("MirrorGlass", (0.8, 0.85, 0.85), 0.03, metal=1.0),
+         parent=root)
+    part("cyl", "Soap", (0.08, 0.08, 0.12), (0.33, 0.12, 0.93), material=mat("Soap", (0.9, 0.9, 0.95)), parent=root)
+    export("vanity")
+
+    # the kittens' enclosure: an eight-sided fabric playpen with mesh sides
+    reset()
+    root = empty("Playpen")
+    trim = mat("PenTrim", (0.75, 0.76, 0.78), 0.9)
+    mesh = mat("PenMesh", (0.06, 0.06, 0.07), 0.9, alpha=0.45)
+    for i in range(8):  # thin side panels, so the pen is hollow and its top is open
+        a = math.radians(i * 45 + 22.5)
+        part("box", "Mesh%d" % i, (0.375, 0.008, 0.42), (0.452 * math.cos(a), 0.452 * math.sin(a), 0.31),
+             rot=(0, 0, a + math.pi / 2), material=mesh, parent=root)
+    part("cyl", "Bottom", (1.0, 1.0, 0.1), (0, 0, 0.05), material=trim, parent=root, segs=8, smooth=False)
+    for i in range(8):
+        a = math.radians(i * 45 + 22.5)
+        part("box", "TopBand%d" % i, (0.4, 0.035, 0.07), (0.455 * math.cos(a), 0.455 * math.sin(a), 0.555),
+             rot=(0, 0, a + math.pi / 2), material=trim, parent=root)
+    part("box", "Pocket", (0.3, 0.02, 0.2), (0.15, -0.47, 0.22), material=mat("PenBlue", (0.3, 0.42, 0.6), 0.9), parent=root)
+    part("box", "Tray", (0.3, 0.22, 0.06), (0.15, 0.15, 0.13), material=mat("TrayRed", (0.75, 0.15, 0.2), 0.6), parent=root)
+    part("box", "Mat", (0.6, 0.5, 0.02), (-0.1, -0.05, 0.11), material=mat("PenMat", (0.85, 0.8, 0.7), 1.0), parent=root)
+    export("playpen")
+
+
 BUILDERS = {
     "denis": build_denis,
     "cat": build_cat,
-    "sofa": build_sofa,
+    "sofa": lambda: (build_sofa(), build_sofa("sofa_short", 1.55)),
     "armchair": build_armchair,
     "dining_table": build_dining_table,
     "chair": build_chair,
@@ -1179,6 +1255,7 @@ BUILDERS = {
     "cat_trees": build_cat_trees,
     "lights": build_chandelier,
     "misc": build_misc,
+    "bedroom": build_bedroom,
 }
 
 if __name__ == "__main__":

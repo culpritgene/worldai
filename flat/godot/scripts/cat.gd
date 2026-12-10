@@ -18,6 +18,8 @@ var on_spot := false
 var hop_tween: Tween
 var heart_timer := 0.0
 var speed := 0.45
+var fixed := false   # kittens in their enclosure stay put
+var fixed_pose := "Sleep"
 
 
 func setup(w: Node, d: Dictionary) -> void:
@@ -36,6 +38,14 @@ func setup(w: Node, d: Dictionary) -> void:
 	anim.play("Idle")
 	speed = randf_range(0.38, 0.55)
 	timer = randf_range(1.0, 4.0)
+	if d.has("pose"):
+		fixed = true
+		fixed_pose = d.pose
+		rotation.y = deg_to_rad(d.get("rot", 0.0))
+		global_position.y = d.get("y", 0.0)
+		state = "fixed"
+		anim.play(fixed_pose)
+		anim.seek(randf() * 2.0)
 	var it := Interactable.new()
 	add_child(it)
 	it.setup(w, "cat", self, {"title": cat_name})
@@ -143,7 +153,7 @@ func _spot_taken(s: Node3D) -> bool:
 func _approach_for(s: Node3D):
 	var sp := s.global_position
 	var base := Vector3(sp.x, 0, sp.z)
-	var centre := Vector3(1.9, 0, 3.5)
+	var centre := Vector3(1.8, 0, 3.8)
 	var best = null
 	for k in [0.4, 0.6, 0.8]:
 		for i in 12:
@@ -235,7 +245,10 @@ func start_petting(p: Node3D) -> void:
 
 
 func stop_petting() -> void:
-	if on_spot:
+	if fixed:
+		state = "fixed"
+		anim.play(fixed_pose, 0.5)
+	elif on_spot:
 		state = "rest"
 		timer = randf_range(6.0, 15.0)
 		anim.play("Loaf", 0.4)

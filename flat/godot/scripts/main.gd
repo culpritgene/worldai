@@ -10,7 +10,7 @@ const Hud := preload("res://scripts/hud.gd")
 const FURNITURE_LAYER := 4
 
 ## Asset types that have no collision (decor on walls/ceiling, flat on the floor).
-const NO_COLLISION := ["molding_frame", "chandelier", "pendant", "rug", "panel", "cat_bowl", "laptop"]
+const NO_COLLISION := ["molding_frame", "chandelier", "pendant", "rug", "panel", "cat_bowl", "water_bowl", "ledge_items", "laptop"]
 
 var layout: Dictionary
 var player: Node3D
@@ -109,6 +109,7 @@ func _spawn_object(o: Dictionary) -> void:
 	root.name = type
 	root.position = Vector3(o.pos[0], o.get("y", 0.0), o.pos[1])
 	root.rotation.y = deg_to_rad(o.get("rot", 0.0))
+	root.scale = Vector3.ONE * float(o.get("scale", 1.0))
 	add_child(root)
 	if type == "box":
 		# plain coloured block: wall protrusions, ceiling beams, simple stand-in furniture
@@ -120,6 +121,10 @@ func _spawn_object(o: Dictionary) -> void:
 		bmat.albedo_color = Color(o.get("color", "#edebe3"))
 		bmat.roughness = 0.85
 		bmi.material_override = bmat
+		if o.get("shader", "") == "marble":
+			var sm := ShaderMaterial.new()
+			sm.shader = preload("res://shaders/marble.gdshader")
+			bmi.material_override = sm
 		bmi.position.y = o.size[1] / 2.0
 		root.add_child(bmi)
 		if o.get("hide_from_above", false):

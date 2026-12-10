@@ -20,7 +20,7 @@ void fragment() {
 		float b = fract(s / 0.5) * 20.0;
 		c = vec3(0.3, 0.3, 0.32);
 		if (b < 0.5 || (b > 1.0 && b < 1.4) || (b > 1.9 && b < 2.2)) c = vec3(0.93, 0.62, 0.2);
-		if (t > 0.45) {                               // the red-orange striped throw over the end by the fridge
+		if (t > 0.5) {                               // the red-orange striped throw over the end by the fridge
 			float k = fract(t / 0.16) * 4.0;
 			c = k < 1.0 ? vec3(0.8, 0.2, 0.12) : (k < 2.0 ? vec3(0.95, 0.5, 0.1) : (k < 3.0 ? vec3(0.35, 0.33, 0.33) : vec3(0.93, 0.7, 0.2)));
 		}

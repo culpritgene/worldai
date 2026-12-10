@@ -116,6 +116,38 @@ def part(kind, name, size, loc=(0, 0, 0), rot=(0, 0, 0), material=None, parent=N
     return ob
 
 
+def mesh_object(name, bm, material=None, parent=None, loc=(0, 0, 0)):
+    """Wrap a hand-built bmesh in an object."""
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    ob = link(bpy.data.objects.new(name, me))
+    ob.location = loc
+    ob.parent = parent
+    if material:
+        me.materials.append(material)
+    return ob
+
+
+def inset_loop(pts, dist):
+    """Offset a convex, counter-clockwise polygon inward by dist (mitred corners)."""
+    out = []
+    n = len(pts)
+    for i in range(n):
+        p0, p1, p2 = Vector(pts[i - 1]), Vector(pts[i]), Vector(pts[(i + 1) % n])
+        e1, e2 = (p1 - p0).normalized(), (p2 - p1).normalized()
+        n1, n2 = Vector((-e1.y, e1.x)), Vector((-e2.y, e2.x))
+        b = n1 + n2
+        if b.length < 1e-6:
+            b = n1
+        b.normalize()
+        k = max(0.35, b.dot(n1))
+        q = p1 + b * (dist / k)
+        out.append((q.x, q.y))
+    return out
+
+
 def bar_between(name, a, b, thickness, material, parent=None, kind="cyl"):
     a, b = Vector(a), Vector(b)
     d = b - a
@@ -704,6 +736,36 @@ def build_sofa(name="sofa", w=1.95):
     export(name)
 
 
+def build_sofa_short(w=1.7):
+    # the shorter sofa by the desk: a blue upholstered shell with soft arms, kept under a blanket against scratches
+    reset()
+    fab = mat("SofaFabric", (0.3, 0.3, 0.32), 0.95)       # the blanket (re-shaded in Godot)
+    blue = mat("SofaBlue", (0.07, 0.13, 0.3), 0.9)
+    root = empty("Sofa")
+    d = 0.92
+    arm = 0.22
+    part("box", "Base", (w, d, 0.3), (0, 0, 0.19), material=blue, parent=root, bevel=0.03)
+    part("box", "BackShell", (w, 0.2, 0.62), (0, d / 2 - 0.1, 0.5), material=blue, parent=root, bevel=0.05)
+    for x in (-1, 1):
+        part("box", f"Arm{x}", (arm, d, 0.58), (x * (w / 2 - arm / 2), 0, 0.33), material=blue, parent=root, bevel=0.09)
+        # blanket draped over the arm: covers the top and the inside, the blue shows below and outside
+        part("box", f"ArmCover{x}", (arm + 0.03, d - 0.1, 0.3), (x * (w / 2 - arm / 2 - 0.012), -0.02, 0.49), material=fab,
+             parent=root, bevel=0.1)
+        for y in (-1, 1):
+            part("box", f"Foot{x}{y}", (0.06, 0.06, 0.05), (x * (w / 2 - 0.1), y * (d / 2 - 0.08), 0.025),
+                 material=mat("SofaFoot", (0.03, 0.03, 0.03), 0.5), parent=root)
+    inner = w - 2 * arm
+    part("box", "Seat", (inner + 0.04, d - 0.2, 0.16), (0, -0.07, 0.4), material=fab, parent=root, bevel=0.06)
+    part("box", "Back", (inner + 0.04, 0.24, 0.52), (0, d / 2 - 0.16, 0.63), rot=(D(-10), 0, 0), material=fab,
+         parent=root, bevel=0.07)
+    part("box", "BackTop", (w - 0.06, 0.26, 0.1), (0, d / 2 - 0.11, 0.83), material=fab, parent=root, bevel=0.045)
+    part("box", "Skirt", (inner + 0.02, 0.03, 0.16), (0, -d / 2 + 0.005, 0.37), material=fab, parent=root, bevel=0.012)
+    empty("CatSpot_ShortSofaL", (-inner * 0.27, -0.05, 0.49), parent=root)
+    empty("CatSpot_ShortSofaR", (inner * 0.27, -0.05, 0.49), parent=root)
+    empty("CatSpot_ShortSofaBack", (0.2, 0.33, 0.89), parent=root)
+    export("sofa_short")
+
+
 def build_armchair():
     reset()
     wood = mat("BentWood", (0.72, 0.55, 0.35), 0.5)
@@ -726,7 +788,7 @@ def build_dining_table():
     cloth = mat("TableCloth", (0.05, 0.06, 0.1), 0.95)
     metal = mat("BlackMetal", (0.04, 0.04, 0.04), 0.4, metal=0.6)
     root = empty("DiningTable")
-    w, d, h = 1.6, 0.9, 0.76
+    w, d, h = 1.9, 0.9, 0.76
     part("box", "Top", (w, d, 0.04), (0, 0, h - 0.02), material=cloth, parent=root)
     part("box", "ClothDrop", (w + 0.06, d + 0.06, 0.2), (0, 0, h - 0.12), material=cloth, parent=root)
     for x in (-1, 1):
@@ -1073,6 +1135,29 @@ def build_cat_trees():
         empty("CatSpot_" + name, (loc[0], loc[1], loc[2] + 0.12), parent=root)
     export("cat_tree_baskets")
 
+    # the small one in the middle: a birch stool with a grey plush bed on top and sisal balls on rods
+    reset()
+    birch = mat("Birch", (0.82, 0.68, 0.46), 0.6)
+    plush = mat("GreyPlush", (0.36, 0.33, 0.33), 1.0)
+    sisal = mat("Sisal", (0.78, 0.66, 0.48), 0.95)
+    rod = mat("WhiteRod", (0.9, 0.9, 0.9), 0.4)
+    root = empty("CatStool")
+    for x in (-1, 1):
+        for y in (-1, 1):
+            bar_between(f"Leg{x}{y}", (x * 0.23, y * 0.17, 0.0), (x * 0.17, y * 0.15, 0.5), 0.05, birch, parent=root,
+                        kind="box")
+        bar_between(f"Rail{x}", (x * 0.185, -0.16, 0.38), (x * 0.185, 0.16, 0.38), 0.04, birch, parent=root, kind="box")
+    part("box", "Board", (0.44, 0.4, 0.03), (0, 0, 0.505), material=birch, parent=root)
+    part("box", "Bed", (0.5, 0.46, 0.15), (0, 0, 0.59), material=plush, parent=root, bevel=0.06)
+    part("box", "BedPad", (0.36, 0.32, 0.03), (0, 0, 0.66), material=mat("GreyPlushDark", (0.3, 0.27, 0.27), 1.0),
+         parent=root, bevel=0.012)
+    part("box", "LowShelf", (0.34, 0.3, 0.03), (0, 0, 0.13), material=plush, parent=root, bevel=0.01)
+    for i, (bx, z) in enumerate(((-0.07, 0.31), (0.03, 0.09))):
+        bar_between(f"Rod{i}", (-0.2, -0.15, z), (0.2, -0.15, z), 0.014, rod, parent=root)
+        part("sphere", f"Ball{i}", (0.13, 0.13, 0.13), (bx, -0.15, z), material=sisal, parent=root)
+    empty("CatSpot_Stool", (0, 0, 0.68), parent=root)
+    export("cat_stool")
+
 
 def build_chandelier():
     reset()
@@ -1160,6 +1245,45 @@ def build_misc():
     part("cyl", "Food", (0.14, 0.14, 0.02), (0, 0, 0.04), material=mat("Kibble", (0.45, 0.28, 0.15), 0.9), parent=root)
     export("cat_bowl")
 
+    reset()
+    root = empty("WaterBowl")
+    part("cyl", "Bowl", (0.2, 0.2, 0.06), (0, 0, 0.03), material=mat("Steel", (0.75, 0.75, 0.78), 0.2, metal=1.0),
+         parent=root, segs=20)
+    part("cyl", "Water", (0.16, 0.16, 0.02), (0, 0, 0.05), material=mat("Water", (0.35, 0.55, 0.75), 0.05), parent=root,
+         segs=20)
+    export("water_bowl")
+
+    # what stands on the boxed ledge next to the computer desk: bamboo in a vase, books, candles, a tiny bowl
+    reset()
+    root = empty("LedgeItems")
+    glass = mat("VaseGlass", (0.55, 0.7, 0.62), 0.08, alpha=0.55)
+    green = mat("Bamboo", (0.33, 0.55, 0.2), 0.6)
+    leaf = mat("BambooLeaf", (0.2, 0.45, 0.15), 0.7)
+    part("cyl", "Vase", (0.11, 0.11, 0.3), (-0.13, 0.05, 0.15), material=glass, parent=root, segs=16)
+    for i, (dx, dy, hgt) in enumerate(((0.0, 0.0, 0.85), (0.03, 0.02, 0.7), (-0.03, 0.01, 0.62), (0.01, -0.03, 0.75),
+                                       (-0.01, 0.03, 0.55))):
+        base = Vector((-0.13 + dx * 0.6, 0.05 + dy * 0.6, 0.02))
+        tip = Vector((-0.13 + dx * 3.0, 0.05 + dy * 3.0, hgt))
+        bar_between(f"Stalk{i}", base, tip, 0.016, green, parent=root)
+        for k in range(3):
+            c = base.lerp(tip, 0.55 + 0.2 * k)
+            part("sphere", f"Leaf{i}{k}", (0.16, 0.035, 0.012), (c.x + 0.05 * (1 if k % 2 else -1), c.y, c.z),
+                 rot=(0, D(35 if k % 2 else -35), D(40 * i)), material=leaf, parent=root, segs=8)
+    for i, (col, wd) in enumerate((((0.5, 0.15, 0.12), 0.21), ((0.15, 0.25, 0.4), 0.19), ((0.85, 0.8, 0.7), 0.2),
+                                   ((0.2, 0.2, 0.22), 0.17))):
+        part("box", f"Book{i}", (0.14, wd, 0.03), (0.1, 0.06, 0.015 + i * 0.031), rot=(0, 0, D(-6 + 5 * i)),
+             material=mat(f"LedgeBook{i}", col, 0.8), parent=root)
+    wax = mat("Wax", (0.93, 0.9, 0.82), 0.6)
+    flame = mat("Flame", (1.0, 0.8, 0.4), 0.3, emit=(1.0, 0.7, 0.3), emit_strength=2.0)
+    for i, (cx, cy, ch, cr) in enumerate(((0.0, -0.12, 0.1, 0.05), (0.07, -0.13, 0.06, 0.06), (-0.05, -0.15, 0.04, 0.04))):
+        part("cyl", f"Candle{i}", (cr, cr, ch), (cx, cy, ch / 2), material=wax, parent=root, segs=12)
+        part("sphere", f"Flame{i}", (0.012, 0.012, 0.022), (cx, cy, ch + 0.012), material=flame, parent=root, segs=8)
+    part("cyl", "TinyBowl", (0.09, 0.09, 0.03), (0.17, -0.13, 0.015), material=mat("Steel", (0.75, 0.75, 0.78), 0.2, metal=1.0),
+         parent=root, segs=16)
+    part("cyl", "TinyWater", (0.07, 0.07, 0.01), (0.17, -0.13, 0.027), material=mat("Water", (0.35, 0.55, 0.75), 0.05),
+         parent=root, segs=16)
+    export("ledge_items")
+
 
 def build_bedroom():
     # bed: low platform, wood headboard with a grey upholstered panel, teddy blanket over a blue sheet
@@ -1185,18 +1309,42 @@ def build_bedroom():
     empty("CatSpot_BedMiddle", (0.4, 0.0, 0.5), parent=root)
     export("bed")
 
-    # corner bathtub
+    # corner bathtub: two straight sides against the walls (the corner is at back-left), a bowed front, hollow basin
     reset()
-    acrylic = mat("Acrylic", (0.96, 0.96, 0.97), 0.15)
+    acrylic = mat("Acrylic", (0.96, 0.96, 0.97), 0.12)
     root = empty("Bathtub")
-    part("cyl", "Tub", (1.5, 1.5, 0.58), (0, 0, 0.29), material=acrylic, parent=root, segs=32)
-    part("cyl", "Rim", (1.56, 1.56, 0.04), (0, 0, 0.59), material=acrylic, parent=root, segs=32)
-    part("cyl", "Basin", (1.25, 1.25, 0.02), (0, 0, 0.615), material=mat("TubInside", (0.8, 0.84, 0.88), 0.1),
-         parent=root, segs=32)
+    S, H = 0.75, 0.6
+    pts = [(-S, -S), (-S + 0.5, -S)]
+    for i in range(1, 16):                       # the bowed front, centre (-0.25, 0.25), radius 1
+        a = math.radians(-90 + 90 * i / 16)
+        pts.append((-0.25 + math.cos(a), 0.25 + math.sin(a)))
+    pts += [(S, S - 0.5), (S, S), (-S, S)]
+    rim = inset_loop(pts, 0.09)
+    floor = inset_loop(pts, 0.27)
+    bm = bmesh.new()
+    n = len(pts)
+    rings = []
+    for loop, z in ((pts, 0.0), (pts, H), (rim, H), (floor, 0.17)):
+        rings.append([bm.verts.new((x, y, z)) for x, y in loop])
+    for r in range(3):
+        for i in range(n):
+            j = (i + 1) % n
+            f = bm.faces.new((rings[r][i], rings[r][j], rings[r + 1][j], rings[r + 1][i]))
+            f.smooth = r != 1                      # flat rim, smooth walls
+    bm.faces.new(rings[3])
+    bm.edges.ensure_lookup_table()
+    sharp = [e for e in bm.edges if all(v in rings[1] for v in e.verts) or all(v in rings[2] for v in e.verts)
+             or all(v in rings[3] for v in e.verts)]
+    bmesh.ops.split_edges(bm, edges=sharp)
+    mesh_object("Tub", bm, acrylic, root)
     chrome = mat("Chrome", (0.8, 0.8, 0.82), 0.15, metal=1.0)
-    bar_between("Spout", (0.45, 0.45, 0.6), (0.36, 0.36, 0.72), 0.03, chrome, parent=root)
-    part("sphere", "ShowerHead", (0.1, 0.1, 0.03), (0.2, 0.6, 0.63), material=acrylic, parent=root)
-    empty("CatSpot_Bathtub", (-0.1, -0.1, 0.63), parent=root)
+    bar_between("TapNeck", (-0.1, S - 0.05, H), (-0.1, S - 0.05, H + 0.07), 0.035, chrome, parent=root)
+    bar_between("Spout", (-0.1, S - 0.05, H + 0.06), (-0.1, S - 0.17, H + 0.05), 0.03, chrome, parent=root)
+    for x in (-0.22, 0.02):
+        part("cyl", f"Knob{x}", (0.045, 0.045, 0.03), (x, S - 0.05, H + 0.015), material=chrome, parent=root, segs=12)
+    part("sphere", "ShowerHead", (0.1, 0.1, 0.03), (-0.45, S - 0.05, H + 0.02), material=acrylic, parent=root)
+    bar_between("ShowerHandle", (-0.45, S - 0.05, H + 0.015), (-0.62, S - 0.04, H + 0.015), 0.025, acrylic, parent=root)
+    empty("CatSpot_Bathtub", (0.0, 0.05, 0.19), parent=root)
     export("bathtub")
 
     # vanity with sink, tap and a mirror
@@ -1219,7 +1367,7 @@ def build_bedroom():
     # the kittens' enclosure: an eight-sided fabric playpen with mesh sides
     reset()
     root = empty("Playpen")
-    trim = mat("PenTrim", (0.75, 0.76, 0.78), 0.9)
+    trim = mat("PenTrim", (0.5, 0.51, 0.55), 0.9)
     mesh = mat("PenMesh", (0.06, 0.06, 0.07), 0.9, alpha=0.45)
     for i in range(8):  # thin side panels, so the pen is hollow and its top is open
         a = math.radians(i * 45 + 22.5)
@@ -1230,7 +1378,9 @@ def build_bedroom():
         a = math.radians(i * 45 + 22.5)
         part("box", "TopBand%d" % i, (0.4, 0.035, 0.07), (0.455 * math.cos(a), 0.455 * math.sin(a), 0.555),
              rot=(0, 0, a + math.pi / 2), material=trim, parent=root)
-    part("box", "Pocket", (0.3, 0.02, 0.2), (0.15, -0.47, 0.22), material=mat("PenBlue", (0.3, 0.42, 0.6), 0.9), parent=root)
+    part("box", "FrontPanel", (0.37, 0.012, 0.3), (0, -0.458, 0.25), material=mat("PenLight", (0.8, 0.81, 0.84), 0.9),
+         parent=root)
+    part("box", "Pocket", (0.26, 0.02, 0.14), (0.04, -0.468, 0.17), material=mat("PenBlue", (0.3, 0.42, 0.6), 0.9), parent=root)
     part("box", "Tray", (0.3, 0.22, 0.06), (0.15, 0.15, 0.13), material=mat("TrayRed", (0.75, 0.15, 0.2), 0.6), parent=root)
     part("box", "Mat", (0.6, 0.5, 0.02), (-0.1, -0.05, 0.11), material=mat("PenMat", (0.85, 0.8, 0.7), 1.0), parent=root)
     export("playpen")
@@ -1239,7 +1389,7 @@ def build_bedroom():
 BUILDERS = {
     "denis": build_denis,
     "cat": build_cat,
-    "sofa": lambda: (build_sofa(), build_sofa("sofa_short", 1.55)),
+    "sofa": lambda: (build_sofa(), build_sofa_short()),
     "armchair": build_armchair,
     "dining_table": build_dining_table,
     "chair": build_chair,

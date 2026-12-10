@@ -2,7 +2,7 @@
 
 A walkable copy of Denis's flat in Godot 4.5. You play as Denis. There are no game mechanics: you walk around, sit, lie down, open things, and pet the three cats. It doubles as a test of a scripted Blender to Godot pipeline. It lives in `flat/` and is kept apart from the worldai framework code.
 
-So far it covers the main room (dining table, long striped sofa, armchair, desk, short sofa, balcony door with two cat trees), the kitchen end (counter with sink and tap, fridge, shelf), the hall (shoe rack, dresser with mirror), the side corridor, Denis's bedroom with its entry area, and the second bathroom with the corner tub and the kittens' enclosure. The smaller bedroom and the first bathroom are closed doors for now.
+So far it covers the main room (dining table, long striped sofa, armchair, desk, short sofa, balcony door with three cat trees), the kitchen end (counter with sink and tap, fridge, shelf), the hall (shoe rack, dresser with mirror), the side corridor, Denis's bedroom with its entry area, and the second bathroom with the corner tub and the kittens' enclosure. The smaller bedroom and the first bathroom are closed doors for now.
 
 ![Top-down plan](docs/plan.jpg)
 
@@ -106,7 +106,8 @@ Building it in JavaScript (three.js) was not needed. Godot and Blender both scri
 The plan was drawn from photos, so sizes can be off by 20 to 50 cm. These are the first things to correct in `layout.json`:
 - Main room: 4.5 m wide and 8 m from the balcony wall to the kitchen end wall, ceiling 2.8 m, dropping to 2.55 m from the pier and pilaster onward. With the balcony behind you, the desk, short sofa, fridge and kitchen run along the left wall, and the treadmill, long sofa and armchair along the right wall.
 - The side corridor opens from the right wall between the armchair and the hall. Whether it really branches off there, and its length, are guesses.
-- Bedroom: 3.3 m by 4.9 m, headboard on the far wall from the door, desk by the curtain. The entry area with the cabinet and suitcases is 1.7 m by 1.3 m.
-- Second bathroom: 2.8 m by 2 m, to the left of the entry area. In this model it backs onto the plain corridor door, which may not match reality.
+- Bedroom: 2.95 m by 4.9 m, headboard on the far wall from the door, about 0.65 m between the foot of the bed and the lamp wall, desk by the curtain. The entry area with the cabinet and suitcases is 1.7 m by 1.3 m.
+- Second bathroom: 1.7 m wide and 2.9 m deep, to the left of the entry area. The playpen sits right behind the door, the vanity is on the right wall and the corner tub fills the far end. In this model it backs onto the plain corridor door, which may not match reality.
+- The small protrusion at the kitchen end is placed where the kitchen end wall meets the hall, with the water bowl beside it.
 - The front door is placed in the hall wall next to the kitchen. That is a guess.
 - The cats are called "Black cat", "Tuxedo cat" and "Tabby cat" until their real names are known.

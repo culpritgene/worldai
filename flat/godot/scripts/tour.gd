@@ -52,7 +52,13 @@ func _run() -> void:
 	await _view("06_side_corridor", Vector3(1.6, 1.5, 6.4), Vector3(-2.8, 1.0, 6.2))
 	await _view("07_bedroom_from_entry", Vector3(-3.5, 1.6, 4.7), Vector3(-4.6, 0.9, 0.5))
 	await _view("08_bedroom_bed", Vector3(-3.1, 1.6, 2.2), Vector3(-6.0, 0.7, 3.2))
-	await _view("09_second_bathroom", Vector3(-3.5, 1.6, 6.4), Vector3(-4.4, 0.6, 7.6))
+	await _view("09_second_bathroom", Vector3(-3.45, 1.65, 6.32), Vector3(-3.6, 0.5, 8.4))
+	await _view("09b_bathroom_vanity", Vector3(-3.0, 1.6, 7.3), Vector3(-4.4, 0.9, 6.7))
+	await _view("09c_scratchers", Vector3(2.3, 1.45, 1.45), Vector3(2.35, 0.45, 0.1))
+	await _view("09d_desk_ledge", Vector3(2.7, 1.5, 1.9), Vector3(4.4, 0.7, 0.6))
+	await _view("09e_kitchen_protrusion", Vector3(1.2, 1.5, 5.6), Vector3(2.6, 0.7, 8.0))
+	await _view("09f_short_sofa", Vector3(2.6, 1.3, 2.2), Vector3(4.2, 0.5, 3.1))
+	await _view("09g_bedroom_desk", Vector3(-3.3, 1.6, 2.6), Vector3(-4.8, 0.7, 0.3))
 
 	# character close-ups
 	cam.fov = 35
@@ -64,7 +70,7 @@ func _run() -> void:
 		var side: Vector3 = cats[i].global_transform.basis.x
 		await _view("11_cat_%d" % i, cp + f * 0.75 + side * 0.45 + Vector3(0, 0.3, 0), cp + Vector3(0, 0.12, 0))
 	var kp: Vector3 = cats[3].global_position
-	await _view("12_kittens", kp + Vector3(0.95, 1.05, -0.3), kp + Vector3(0.1, 0.1, 0.05))
+	await _view("12_kittens", kp + Vector3(0.25, 1.25, -0.72), kp + Vector3(0.1, 0.1, 0.05))
 	player.camera.current = true
 	main.hud.visible = true
 

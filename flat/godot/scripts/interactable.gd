@@ -157,7 +157,7 @@ func perform(id: String, player: Node3D) -> void:
 			cat.start_petting(player)
 			player.enter_pose("Reach" if high else "Pet", pos, atan2(-d.x, -d.z), func(): cat.stop_petting())
 		"sofa:sit", "sofa:slouch":
-			var sx := 0.36 if data.get("type") == "sofa_short" else 0.5
+			var sx := 0.33 if data.get("type") == "sofa_short" else 0.5
 			var seats := [Vector3(-sx, 0, -0.05), Vector3(sx, 0, -0.05)]
 			var best: Vector3 = seats[0]
 			if to_global(seats[1]).distance_to(player.global_position) < to_global(seats[0]).distance_to(player.global_position):
@@ -206,10 +206,10 @@ func perform(id: String, player: Node3D) -> void:
 		"mirror:wave":
 			player.enter_pose("Wave", to_global(Vector3(0, 0, 0.85)), face)
 		"balcony:look":
-			player.enter_pose("Lean", to_global(Vector3(0, 0, 0.5)), face)
+			player.enter_pose("Lean", to_global(Vector3(-0.38, 0, 0.5)), face)  # beside the small scratching stool
 		"door_open:toggle":
 			state.open = not state.open
-			_tween_rot(asset.find_child("Leaf", true, false), "y", 100.0 if state.open else 0.0, 0.7)
+			_tween_rot(asset.find_child("Leaf", true, false), "y", float(data.get("open_angle", 100.0)) if state.open else 0.0, 0.7)
 			var body: StaticBody3D = get_parent().get_node_or_null("Collision")
 			if body:
 				for cs in body.get_children():

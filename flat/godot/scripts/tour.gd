@@ -42,6 +42,9 @@ func _run() -> void:
 	await _shot("00_plan_top_down")
 	get_tree().call_group("ceiling", "show")
 	cam.projection = Camera3D.PROJECTION_PERSPECTIVE
+	if OS.get_cmdline_user_args().has("--plan-only"):
+		get_tree().quit()
+		return
 
 	cam.fov = 80
 	await _view("01_from_balcony", Vector3(2.2, 1.6, 0.35), Vector3(1.9, 1.1, 6.0))
@@ -52,13 +55,13 @@ func _run() -> void:
 	await _view("06_side_corridor", Vector3(1.6, 1.5, 6.4), Vector3(-2.8, 1.0, 6.2))
 	await _view("07_bedroom_from_entry", Vector3(-3.5, 1.6, 4.7), Vector3(-4.6, 0.9, 0.5))
 	await _view("08_bedroom_bed", Vector3(-3.1, 1.6, 2.2), Vector3(-6.0, 0.7, 3.2))
-	await _view("09_second_bathroom", Vector3(-4.72, 1.65, 6.22), Vector3(-4.85, 0.5, 8.3))
-	await _view("09b_bathroom_one", Vector3(-2.98, 1.6, 6.5), Vector3(-3.9, 0.9, 8.3))
+	await _view("09_second_bathroom", Vector3(-4.72, 1.65, 6.62), Vector3(-4.85, 0.5, 8.7))
+	await _view("09b_bathroom_one", Vector3(-2.98, 1.6, 6.9), Vector3(-3.9, 0.9, 8.7))
 	await _view("09c_scratchers", Vector3(2.3, 1.45, 1.45), Vector3(2.35, 0.45, 0.1))
 	await _view("09d_desk_ledge", Vector3(2.9, 1.5, 2.1), Vector3(4.4, 0.7, 0.6))
 	await _view("09e_kitchen_protrusion", Vector3(0.9, 1.5, 6.0), Vector3(2.6, 0.7, 8.2))
 	await _view("09f_short_sofa", Vector3(2.5, 1.3, 2.5), Vector3(4.2, 0.5, 3.3))
-	await _view("09h_bedroom_entry", Vector3(-3.0, 1.6, 5.25), Vector3(-5.6, 0.8, 5.65))
+	await _view("09h_bedroom_entry", Vector3(-3.0, 1.6, 5.3), Vector3(-5.6, 0.5, 6.0))
 	await _view("09i_sasha_room", Vector3(-1.95, 1.65, 4.6), Vector3(-1.3, 0.6, 0.3))
 	await _view("09j_sasha_room_from_bed", Vector3(-2.0, 1.25, 1.9), Vector3(-1.5, 1.0, 4.9))
 	await _view("09k_balcony", Vector3(4.45, 1.6, -0.85), Vector3(-5.5, 0.9, -0.7))

@@ -788,7 +788,7 @@ def build_dining_table():
     cloth = mat("TableCloth", (0.05, 0.06, 0.1), 0.95)
     metal = mat("BlackMetal", (0.04, 0.04, 0.04), 0.4, metal=0.6)
     root = empty("DiningTable")
-    w, d, h = 1.9, 0.9, 0.76
+    w, d, h = 2.2, 0.9, 0.76
     part("box", "Top", (w, d, 0.04), (0, 0, h - 0.02), material=cloth, parent=root)
     part("box", "ClothDrop", (w + 0.06, d + 0.06, 0.2), (0, 0, h - 0.12), material=cloth, parent=root)
     for x in (-1, 1):
@@ -993,7 +993,7 @@ def build_shelf():
     metal = mat("BlackMetal", (0.04, 0.04, 0.04), 0.4, metal=0.6)
     wood = mat("LightWood", (0.75, 0.55, 0.32), 0.6)
     root = empty("Shelf")
-    w, d, h = 0.8, 0.4, 1.0
+    w, d, h = 1.25, 0.4, 1.0
     for x in (-1, 1):
         for y in (-1, 1):
             part("box", f"Post{x}{y}", (0.025, 0.025, h), (x * (w / 2 - 0.0125), y * (d / 2 - 0.0125), h / 2),
@@ -1010,16 +1010,41 @@ def build_shelf():
     export("shelf")
 
 
+DARK_WOOD = (0.068, 0.033, 0.017)   # "#4a3324", shared by the chests, Sasha's desk and the tall cabinets
+
+
+def _chest(root):
+    """The rustic chest of drawers that stands in the hall and in the corridor: dark frame, two brown drawers over two black ones."""
+    wood = mat("DresserWood", DARK_WOOD, 0.6)
+    w, d, h = 1.0, 0.45, 0.88
+    part("box", "Body", (w, d, h), (0, 0, h / 2), material=wood, parent=root, bevel=0.01)
+    rustic = mat("DrawerRustic", (0.17, 0.09, 0.05), 0.7)
+    black = mat("DrawerBlack", (0.025, 0.025, 0.03), 0.6)
+    handle = mat("DrawerHandle", (0.02, 0.02, 0.02), 0.4, metal=0.5)
+    dh = (h - 0.1) / 4
+    for i in range(4):
+        z = 0.06 + dh * (i + 0.5)
+        part("box", f"Drawer{i}", (w - 0.06, 0.02, dh - 0.02), (0, -d / 2 - 0.005, z), material=black if i < 2 else rustic,
+             parent=root, bevel=0.004)
+        part("box", f"Handle{i}", (0.14, 0.02, 0.012), (0, -d / 2 - 0.025, z + 0.03), material=handle, parent=root)
+    return w, d, h
+
+
 def build_dresser_mirror():
     reset()
-    wood = mat("DresserWood", (0.36, 0.22, 0.13), 0.6)
-    frame = mat("MirrorFrame", (0.3, 0.18, 0.1), 0.5)
     root = empty("Dresser")
-    w, d, h = 1.0, 0.45, 0.85
-    part("box", "Body", (w, d, h), (0, 0, h / 2), material=wood, parent=root, bevel=0.01)
-    for i, z in enumerate((0.22, 0.48, 0.74)):
-        part("box", f"Seam{i}", (w - 0.04, 0.005, 0.005), (0, -d / 2, z + 0.12), material=frame, parent=root)
-        part("box", f"Knob{i}", (0.12, 0.02, 0.015), (0, -d / 2 - 0.01, z), material=frame, parent=root)
+    _chest(root)
+    part("box", "Toy", (0.14, 0.1, 0.16), (-0.3, 0, 0.88 + 0.08), material=mat("Toy", (0.45, 0.3, 0.22), 0.9), parent=root,
+         bevel=0.03)
+    part("box", "Lunchbox", (0.3, 0.18, 0.12), (0.25, 0, 0.88 + 0.06), material=mat("Bag", (0.08, 0.08, 0.08), 0.5),
+         parent=root, bevel=0.03)
+    empty("CatSpot_Chest", (-0.05, -0.05, 0.89), parent=root)
+    export("dresser")
+
+    reset()
+    frame = mat("MirrorFrame", DARK_WOOD, 0.5)
+    root = empty("Dresser")
+    w, d, h = _chest(root)
     # mirror on the wall above. MirrorSurface faces -Y (into the room); Godot replaces its material.
     m = empty("Mirror", (0, d / 2 - 0.02, h + 0.2), parent=root)
     mw, mh = 0.95, 0.62

@@ -206,7 +206,7 @@ func perform(id: String, player: Node3D) -> void:
 		"mirror:wave":
 			player.enter_pose("Wave", to_global(Vector3(0, 0, 0.85)), face)
 		"balcony:look":
-			player.enter_pose("Lean", to_global(Vector3(-0.38, 0, 0.5)), face)  # beside the small scratching stool
+			player.enter_pose("Lean", to_global(Vector3(float(data.get("look_x", -0.38)), 0, float(data.get("look_z", 0.5)))), face)  # beside the small scratching stool
 		"door_open:toggle":
 			state.open = not state.open
 			_tween_rot(asset.find_child("Leaf", true, false), "y", float(data.get("open_angle", 100.0)) if state.open else 0.0, 0.7)

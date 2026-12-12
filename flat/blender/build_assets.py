@@ -1209,8 +1209,9 @@ def build_misc():
 
     reset()
     root = empty("Rug")
-    part("cyl", "Rug", (1.0, 0.75, 0.025), (0, 0, 0.0125), material=mat("Shag", (0.62, 0.64, 0.68), 1.0), parent=root,
-         segs=32, smooth=False)
+    # the grey woolly blanket on the floor in front of the fridge
+    part("box", "Rug", (1.8, 1.3, 0.03), (0, 0, 0.015), material=mat("Shag", (0.62, 0.64, 0.68), 1.0), parent=root,
+         bevel=0.012)
     export("rug")
 
     reset()
@@ -1253,17 +1254,19 @@ def build_misc():
          segs=20)
     export("water_bowl")
 
-    # what stands on the boxed ledge next to the computer desk: bamboo in a vase, books, candles, a tiny bowl
+    # what stands on the long, thin radiator box next to the computer desk: bamboo in a vase, books, candles, a tiny bowl
+    # (the box is 0.8 long and 0.22 deep; X runs along it, toward the desk)
     reset()
     root = empty("LedgeItems")
     glass = mat("VaseGlass", (0.55, 0.7, 0.62), 0.08, alpha=0.55)
     green = mat("Bamboo", (0.33, 0.55, 0.2), 0.6)
     leaf = mat("BambooLeaf", (0.2, 0.45, 0.15), 0.7)
-    part("cyl", "Vase", (0.11, 0.11, 0.3), (-0.13, 0.05, 0.15), material=glass, parent=root, segs=16)
+    vx = -0.27
+    part("cyl", "Vase", (0.11, 0.11, 0.3), (vx, 0.0, 0.15), material=glass, parent=root, segs=16)
     for i, (dx, dy, hgt) in enumerate(((0.0, 0.0, 0.85), (0.03, 0.02, 0.7), (-0.03, 0.01, 0.62), (0.01, -0.03, 0.75),
                                        (-0.01, 0.03, 0.55))):
-        base = Vector((-0.13 + dx * 0.6, 0.05 + dy * 0.6, 0.02))
-        tip = Vector((-0.13 + dx * 3.0, 0.05 + dy * 3.0, hgt))
+        base = Vector((vx + dx * 0.6, dy * 0.6, 0.02))
+        tip = Vector((vx + dx * 3.0, dy * 3.0, hgt))
         bar_between(f"Stalk{i}", base, tip, 0.016, green, parent=root)
         for k in range(3):
             c = base.lerp(tip, 0.55 + 0.2 * k)
@@ -1271,18 +1274,57 @@ def build_misc():
                  rot=(0, D(35 if k % 2 else -35), D(40 * i)), material=leaf, parent=root, segs=8)
     for i, (col, wd) in enumerate((((0.5, 0.15, 0.12), 0.21), ((0.15, 0.25, 0.4), 0.19), ((0.85, 0.8, 0.7), 0.2),
                                    ((0.2, 0.2, 0.22), 0.17))):
-        part("box", f"Book{i}", (0.14, wd, 0.03), (0.1, 0.06, 0.015 + i * 0.031), rot=(0, 0, D(-6 + 5 * i)),
+        part("box", f"Book{i}", (wd, 0.14, 0.03), (-0.02, 0.01, 0.015 + i * 0.031), rot=(0, 0, D(-5 + 4 * i)),
              material=mat(f"LedgeBook{i}", col, 0.8), parent=root)
     wax = mat("Wax", (0.93, 0.9, 0.82), 0.6)
     flame = mat("Flame", (1.0, 0.8, 0.4), 0.3, emit=(1.0, 0.7, 0.3), emit_strength=2.0)
-    for i, (cx, cy, ch, cr) in enumerate(((0.0, -0.12, 0.1, 0.05), (0.07, -0.13, 0.06, 0.06), (-0.05, -0.15, 0.04, 0.04))):
+    for i, (cx, cy, ch, cr) in enumerate(((0.16, 0.03, 0.1, 0.05), (0.22, -0.04, 0.06, 0.06), (0.14, -0.05, 0.04, 0.04))):
         part("cyl", f"Candle{i}", (cr, cr, ch), (cx, cy, ch / 2), material=wax, parent=root, segs=12)
         part("sphere", f"Flame{i}", (0.012, 0.012, 0.022), (cx, cy, ch + 0.012), material=flame, parent=root, segs=8)
-    part("cyl", "TinyBowl", (0.09, 0.09, 0.03), (0.17, -0.13, 0.015), material=mat("Steel", (0.75, 0.75, 0.78), 0.2, metal=1.0),
+    part("cyl", "TinyBowl", (0.09, 0.09, 0.03), (0.33, 0.0, 0.015), material=mat("Steel", (0.75, 0.75, 0.78), 0.2, metal=1.0),
          parent=root, segs=16)
-    part("cyl", "TinyWater", (0.07, 0.07, 0.01), (0.17, -0.13, 0.027), material=mat("Water", (0.35, 0.55, 0.75), 0.05),
+    part("cyl", "TinyWater", (0.07, 0.07, 0.01), (0.33, 0.0, 0.027), material=mat("Water", (0.35, 0.55, 0.75), 0.05),
          parent=root, segs=16)
     export("ledge_items")
+
+    # robot vacuum on its dock (the dock's back is at +Y, against the wall)
+    reset()
+    root = empty("Roomba")
+    dark = mat("RobotDark", (0.05, 0.05, 0.06), 0.4)
+    part("box", "Dock", (0.16, 0.08, 0.12), (0, 0.0, 0.06), material=dark, parent=root, bevel=0.01)
+    part("box", "DockPlate", (0.2, 0.14, 0.01), (0, -0.09, 0.005), material=dark, parent=root)
+    part("cyl", "Robot", (0.34, 0.34, 0.085), (0, -0.22, 0.05), material=mat("RobotBody", (0.12, 0.12, 0.13), 0.35),
+         parent=root, segs=28)
+    part("cyl", "RobotTop", (0.24, 0.24, 0.01), (0, -0.22, 0.095), material=mat("RobotTop", (0.3, 0.3, 0.32), 0.25, metal=0.6),
+         parent=root, segs=28)
+    part("cyl", "Button", (0.05, 0.05, 0.012), (0, -0.22, 0.1), material=mat("RobotLed", (0.2, 0.9, 0.4), 0.3,
+         emit=(0.1, 0.8, 0.3), emit_strength=1.5), parent=root, segs=12)
+    export("roomba")
+
+    # cushion shaped like a cat's face; fur, muzzle and stripes are recoloured per pillow in Godot
+    reset()
+    root = empty("CatPillow")
+    tilt = empty("Tilt", (0, 0, 0), rot=(D(12), 0, 0), parent=root)   # leans back against the sofa
+    fur = mat("PillowFur", (0.05, 0.05, 0.05), 0.95)
+    muzzle = mat("PillowMuzzle", (0.9, 0.9, 0.88), 0.95)
+    stripe = mat("PillowStripe", (0.02, 0.02, 0.02), 0.95)
+    eye = mat("PillowEye", (0.85, 0.8, 0.3), 0.5)
+    black = mat("PillowBlack", (0.01, 0.01, 0.01), 0.6)
+    part("sphere", "Head", (0.52, 0.15, 0.44), (0, 0, 0.22), material=fur, parent=tilt, segs=20)
+    for x in (-1, 1):
+        part("cone", f"Ear{x}", (0.17, 0.07, 0.19), (x * 0.17, 0, 0.43), rot=(0, D(x * 14), 0), material=fur, parent=tilt,
+             segs=10)
+        part("sphere", f"Eye{x}", (0.09, 0.02, 0.07), (x * 0.105, -0.064, 0.27), material=eye, parent=tilt, segs=12)
+        part("sphere", f"Pupil{x}", (0.022, 0.024, 0.06), (x * 0.105, -0.068, 0.27), material=black, parent=tilt, segs=8)
+        for k in range(3):
+            part("box", f"Whisker{x}{k}", (0.13, 0.004, 0.004), (x * 0.16, -0.066, 0.13 + 0.02 * k),
+                 rot=(0, D(x * (-10 + 10 * k)), 0), material=muzzle, parent=tilt)
+    part("sphere", "Muzzle", (0.24, 0.05, 0.17), (0, -0.052, 0.14), material=muzzle, parent=tilt, segs=14)
+    part("sphere", "Nose", (0.045, 0.02, 0.03), (0, -0.078, 0.185), material=mat("PillowNose", (0.85, 0.5, 0.5), 0.6),
+         parent=tilt, segs=8)
+    for i, x in enumerate((-0.06, 0.0, 0.06)):
+        part("box", f"Stripe{i}", (0.022, 0.012, 0.1), (x, -0.058 + abs(x) * 0.12, 0.375), material=stripe, parent=tilt)
+    export("cat_pillow")
 
 
 def build_bedroom():

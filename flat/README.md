@@ -2,7 +2,7 @@
 
 A walkable copy of Denis's flat in Godot 4.5. You play as Denis. There are no game mechanics: you walk around, sit, lie down, open things, and pet the three cats. It doubles as a test of a scripted Blender to Godot pipeline. It lives in `flat/` and is kept apart from the worldai framework code.
 
-So far it covers the main room (dining table, long striped sofa, armchair, desk, short sofa, balcony door with three cat trees), the kitchen end (counter with sink and tap, fridge, shelf), the hall (shoe rack, dresser with mirror), the side corridor, Denis's bedroom with its entry area, and the second bathroom with the corner tub and the kittens' enclosure. The smaller bedroom and the first bathroom are closed doors for now.
+It covers the whole flat: the main room (dining table, long striped sofa, armchair, desk, short sofa, three cat trees in front of the balcony door), the kitchen end behind its wall partition, the hall, the side corridor, Denis's bedroom with its entry section behind a barrier wall, Sasha's room, bathroom one with the shower, the jacuzzi bathroom with the kittens' enclosure, and the balcony that runs past all three rooms. Only Denis and the cats are in it; the other people who live there are not modelled.
 
 ![Top-down plan](docs/plan.jpg)
 
@@ -36,9 +36,9 @@ To leave a pose, move or press E.
 | Fridge | open or close both doors (with a light inside), look inside | Reach |
 | Kitchen tap | turn the water on or off, wash your hands | Wash |
 | Hallway mirror | look in the mirror (it really reflects), wave at yourself | Mirror, Wave |
-| Balcony door | look outside. It stays shut so the cats cannot get out | Lean |
+| Balcony doors (one per room) | look outside. They stay shut so the cats cannot get out | Lean |
 | Treadmill | walk on it | Walk |
-| Doors | open or close (your bedroom, the second bathroom), knock on the others | |
+| Doors | open or close (both bedrooms, both bathrooms), knock on the front door | |
 | Cats | pet. Crouches for a cat on the floor, reaches up for a cat on a shelf | Pet, Reach |
 
 There are three cats: black with a blue collar, tuxedo with a red collar, and a tabby with a pink collar. They wander around and hop onto their favourite spots (both cat trees, the sofa, the armchair, the desk, the counter, the dresser, the top of the fridge), where they loaf, sleep, sprawl or sit. If you pet one it sits, rubs its head and purrs. If you sit or lie down where a cat is napping, it gets up and leaves. Two visiting kittens stay in their enclosure in the second bathroom and can be petted there.
@@ -103,11 +103,12 @@ Building it in JavaScript (three.js) was not needed. Godot and Blender both scri
 
 ## Guesses that need checking
 
-The plan was drawn from photos, so sizes can be off by 20 to 50 cm. These are the first things to correct in `layout.json`:
-- Main room: 4.5 m wide and 8 m from the balcony wall to the kitchen end wall, ceiling 2.8 m, dropping to 2.55 m from the pier and pilaster onward. With the balcony behind you, the desk, short sofa, fridge and kitchen run along the left wall, and the treadmill, long sofa and armchair along the right wall.
-- The side corridor opens from the right wall between the armchair and the hall. Whether it really branches off there, and its length, are guesses.
-- Bedroom: 2.95 m by 4.9 m, headboard on the far wall from the door, about 0.65 m between the foot of the bed and the lamp wall, desk by the curtain. The entry area with the cabinet and suitcases is 1.7 m by 1.3 m.
-- Second bathroom: 1.7 m wide and 2.9 m deep, to the left of the entry area. The playpen sits right behind the door, the vanity is on the right wall and the corner tub fills the far end. In this model it backs onto the plain corridor door, which may not match reality.
-- The small protrusion at the kitchen end is placed where the kitchen end wall meets the hall, with the water bowl beside it.
+The plan was drawn from photos and from Denis's notes on the plan image, so sizes can be off by 20 to 50 cm. These are the first things to correct in `layout.json`:
+- Main room: 4.5 m wide and 8.35 m from the balcony wall to the kitchen end wall, ceiling 2.8 m, dropping to 2.55 m from the pier and the partition onward. With the balcony behind you, the radiator box, desk, short sofa, fridge, partition and kitchen run along the left wall, and the treadmill, long sofa, armchair and robot vacuum dock along the right wall.
+- The partition between the fridge and the kitchen sticks 1.4 m into the room (twice the fridge's depth), and the shelf table stands right after it, so together they reach the middle of the room.
+- The small protrusion at the hall end of the kitchen is 0.9 m long, running from the kitchen end wall toward the balcony. Its direction is a guess.
+- The side corridor opens from the right wall between the armchair and the hall. Its end wall has the door to bathroom one on the left and the door to Denis's bedroom on the right; Sasha's room is on the right side wall.
+- Bedroom: 2.95 m by 4.9 m plus a 1.2 m deep entry section of the same width behind the barrier wall. Bathroom one (1.3 m wide) and the jacuzzi bathroom (1.65 m wide) sit side by side beyond the entry section, both 2.9 m deep. Their depths and the layout inside bathroom one are guesses from one photo each.
+- Sasha's room: 2.8 m by 4.9 m, bed along the wall shared with Denis's bedroom, table by the balcony door on the living-room side, wardrobe left of the door.
 - The front door is placed in the hall wall next to the kitchen. That is a guess.
 - The cats are called "Black cat", "Tuxedo cat" and "Tabby cat" until their real names are known.

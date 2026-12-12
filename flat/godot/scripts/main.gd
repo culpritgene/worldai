@@ -10,7 +10,7 @@ const Hud := preload("res://scripts/hud.gd")
 const FURNITURE_LAYER := 4
 
 ## Asset types that have no collision (decor on walls/ceiling, flat on the floor).
-const NO_COLLISION := ["molding_frame", "chandelier", "pendant", "rug", "panel", "cat_bowl", "water_bowl", "ledge_items", "laptop"]
+const NO_COLLISION := ["molding_frame", "chandelier", "pendant", "rug", "panel", "cat_bowl", "water_bowl", "ledge_items", "roomba", "cat_pillow", "laptop"]
 
 var layout: Dictionary
 var player: Node3D
@@ -109,7 +109,8 @@ func _spawn_object(o: Dictionary) -> void:
 	root.name = type
 	root.position = Vector3(o.pos[0], o.get("y", 0.0), o.pos[1])
 	root.rotation.y = deg_to_rad(o.get("rot", 0.0))
-	root.scale = Vector3.ONE * float(o.get("scale", 1.0))
+	var sc = o.get("scale", 1.0)  # a number, or [x, y, z] in the object's own axes
+	root.scale = Vector3(sc[0], sc[1], sc[2]) if sc is Array else Vector3.ONE * float(sc)
 	add_child(root)
 	if type == "box":
 		# plain coloured block: wall protrusions, ceiling beams, simple stand-in furniture
@@ -121,6 +122,10 @@ func _spawn_object(o: Dictionary) -> void:
 		bmat.albedo_color = Color(o.get("color", "#edebe3"))
 		bmat.roughness = 0.85
 		bmi.material_override = bmat
+		if o.has("alpha"):
+			bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			bmat.albedo_color.a = float(o.alpha)
+			bmat.roughness = 0.1
 		if o.get("shader", "") == "marble":
 			var sm := ShaderMaterial.new()
 			sm.shader = preload("res://shaders/marble.gdshader")
@@ -170,6 +175,9 @@ func _spawn_object(o: Dictionary) -> void:
 	for spot in asset.find_children("CatSpot*", "", true, false):
 		cat_spots.append(spot)
 	match type:
+		"cat_pillow":
+			_recolour(asset, {"PillowFur": o.get("fur", "#0b0b0d"), "PillowMuzzle": o.get("muzzle", o.get("fur", "#0b0b0d")),
+				"PillowStripe": o.get("stripe", o.get("fur", "#0b0b0d"))})
 		"sofa":
 			_apply_sofa_material(root, 0)
 		"sofa_short":
@@ -257,6 +265,17 @@ func _local_aabb(node: Node, space: Node3D) -> AABB:
 		else:
 			result = result.merge(box)
 	return result
+
+
+## Give surfaces new flat colours by the name of their Blender material.
+func _recolour(node: Node3D, colours: Dictionary) -> void:
+	for mi in node.find_children("*", "MeshInstance3D", true, false):
+		for i in mi.mesh.get_surface_count():
+			var src: Material = mi.mesh.surface_get_material(i)
+			if src and colours.has(src.resource_name):
+				var m: StandardMaterial3D = src.duplicate()
+				m.albedo_color = Color(colours[src.resource_name])
+				mi.set_surface_override_material(i, m)
 
 
 func _apply_sofa_material(root: Node3D, style: int) -> void:

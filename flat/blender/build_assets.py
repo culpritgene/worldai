@@ -833,7 +833,7 @@ def build_desk():
     black = mat("DeskBlack", (0.03, 0.03, 0.03), 0.5)
     metal = mat("BlackMetal", (0.04, 0.04, 0.04), 0.4, metal=0.6)
     root = empty("Desk")
-    w, d, h = 1.4, 0.7, 0.74
+    w, d, h = 1.7, 0.7, 0.74
     part("box", "Top", (w, d, 0.03), (0, 0, h - 0.015), material=black, parent=root, bevel=0.005)
     for x in (-1, 1):
         part("box", f"Leg{x}", (0.06, 0.06, h - 0.03), (x * (w / 2 - 0.08), 0, (h - 0.03) / 2), material=metal,
@@ -846,16 +846,16 @@ def build_desk():
     part("box", "Monitor", (0.72, 0.03, 0.42), (0, 0.2, h + 0.38), material=black, parent=root)
     part("box", "MonitorScreen", (0.69, 0.005, 0.39), (0, 0.183, h + 0.38), material=screen, parent=root)
     # second laptop, open, static (the interactive one is its own asset)
-    part("box", "Laptop2Base", (0.34, 0.24, 0.015), (-0.48, -0.08, h + 0.008), rot=(0, 0, D(12)),
+    part("box", "Laptop2Base", (0.34, 0.24, 0.015), (-0.6, -0.08, h + 0.008), rot=(0, 0, D(12)),
          material=mat("SpaceGrey", (0.25, 0.25, 0.27), 0.4, metal=0.7), parent=root)
-    lid = empty("Laptop2Hinge", (-0.455, 0.035, h + 0.015), rot=(D(-15), 0, D(12)), parent=root)
+    lid = empty("Laptop2Hinge", (-0.575, 0.035, h + 0.015), rot=(D(-15), 0, D(12)), parent=root)
     part("box", "Laptop2Lid", (0.34, 0.008, 0.23), (0, 0, 0.115), material=MATS["SpaceGrey"], parent=lid)
     part("box", "Laptop2Screen", (0.32, 0.002, 0.21), (0, -0.005, 0.115), material=screen, parent=lid)
     # rattan lamp
     lamp = mat("Rattan", (0.85, 0.6, 0.35), 0.8, emit=(1.0, 0.6, 0.3), emit_strength=1.5)
-    part("cyl", "Lamp", (0.2, 0.2, 0.32), (0.58, 0.2, h + 0.16), material=lamp, parent=root, segs=20)
-    empty("LampLight", (0.58, 0.2, h + 0.2), parent=root)
-    empty("CatSpot_Desk", (0.3, -0.08, h + 0.01), parent=root)
+    part("cyl", "Lamp", (0.2, 0.2, 0.32), (0.72, 0.2, h + 0.16), material=lamp, parent=root, segs=20)
+    empty("LampLight", (0.72, 0.2, h + 0.2), parent=root)
+    empty("CatSpot_Desk", (0.38, -0.08, h + 0.01), parent=root)
     export("desk")
 
 

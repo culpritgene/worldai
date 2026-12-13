@@ -83,7 +83,8 @@ func _wall(w: Dictionary, ceiling_h: float, default_t: float) -> void:
 		if bottom > 0.0:
 			_wall_piece(a, dir, o.from, o.to, 0.0, bottom, t, mat)
 		if top < h:
-			_wall_piece(a, dir, o.from, o.to, top, h, t, mat)
+			# the header over an open walkthrough is hidden in the top-down plan, so it does not read as a wall
+			_wall_piece(a, dir, o.from, o.to, top, h, t, mat, true, o.get("walkthrough", false))
 		cursor = o.to
 	if cursor < length:
 		_wall_piece(a, dir, cursor, length, 0.0, h, t, mat)
@@ -99,7 +100,7 @@ func _wall(w: Dictionary, ceiling_h: float, default_t: float) -> void:
 
 
 func _wall_piece(a: Vector2, dir: Vector2, s0: float, s1: float, y0: float, y1: float, t: float,
-		mat: Material, collide := true) -> void:
+		mat: Material, collide := true, hide_from_above := false) -> void:
 	var mid := a + dir * (s0 + s1) / 2.0
 	var size := Vector3(s1 - s0 + (t if collide else 0.0), y1 - y0, t)
 	var basis := Basis(Vector3.UP, -atan2(dir.y, dir.x))
@@ -110,6 +111,8 @@ func _wall_piece(a: Vector2, dir: Vector2, s0: float, s1: float, y0: float, y1: 
 	mi.mesh = bm
 	mi.material_override = mat
 	mi.transform = xf
+	if hide_from_above:
+		mi.add_to_group("ceiling")
 	add_child(mi)
 	if collide:
 		var body := StaticBody3D.new()

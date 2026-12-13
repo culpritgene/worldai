@@ -19,7 +19,7 @@
   "walls": [
     {"a": [4.5, 0.0], "b": [0.0, 0.0], "openings": [{"from": 1.47, "to": 3.03, "bottom": 0.0, "top": 2.32}]},
     {"a": [0.0, 0.0], "b": [-2.8, 0.0], "openings": [{"from": 0.17, "to": 1.73, "bottom": 0.0, "top": 2.32}]},
-    {"a": [0.0, 0.0], "b": [0.0, 10.55], "openings": [{"from": 5.75, "to": 7.0, "top": 2.4}]},
+    {"a": [0.0, 0.0], "b": [0.0, 10.55], "openings": [{"from": 5.75, "to": 7.35, "top": 2.55, "walkthrough": true}]},
     {"a": [0.0, 10.55], "b": [2.0, 10.55]},
     {"a": [2.0, 10.55], "b": [2.0, 8.35], "openings": [{"from": 0.43, "to": 1.27, "top": 2.16}]},
     {"a": [2.0, 8.35], "b": [4.5, 8.35]},
@@ -67,7 +67,7 @@
     {"type": "cat_pillow", "pos": [0.64, 4.79], "y": 0.44, "rot": 110, "fur": "#0b0b0d", "muzzle": "#0b0b0d", "stripe": "#0b0b0d", "note": "black cat face pillow on the armchair"},
     {"type": "box", "pos": [0.13, 5.62], "size": [0.26, 2.8, 0.26], "wall": true, "note": "pier on the sofa wall, at the edge of the corridor opening"},
     {"type": "cat_bowl", "pos": [0.35, 5.9], "rot": 0},
-    {"type": "cat_bowl", "pos": [0.3, 6.85], "rot": 0},
+    {"type": "cat_bowl", "pos": [0.3, 7.7], "rot": 0},
     {"type": "desk", "pos": [4.14, 1.13], "rot": -90},
     {"type": "laptop", "pos": [4.08, 1.28], "y": 0.74, "rot": -90},
     {"type": "office_chair", "pos": [3.5, 1.13], "rot": 90},

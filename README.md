@@ -4,6 +4,22 @@ A framework, built on Godot, for plugging AI models (LLMs) into games as actors:
 
 This repository starts as a reference library. `refs/` holds 37 open-source projects from the survey [LLM agents as game actors](https://claude.ai/artifact/XeESJYWmtaLdez8M2uAbZr) (December 2026), each added as a shallow git submodule pinned to its upstream commit. The framework code will live alongside them.
 
+## The framework
+
+Design: [AI-actor framework architecture (Godot)](https://claude.ai/artifact/65bMdgUheQBUiF6RxM1waR). The first scaffold implements its core:
+
+| Path | What it is |
+| --- | --- |
+| `protocol/` | JSON Schemas for event log lines and the Actor Protocol (Godot to mind service). The source of truth |
+| `godot/addons/worldai/` | The framework as a Godot 4.7 plugin, typed GDScript: event log, world state, ruleset base, match runner with sequential/simultaneous steps, live deadlines and lockstep mode, role capability checks, fallbacks, replay, script and LLM controllers, mind client |
+| `godot/games/color_vote/` | A tiny game that exercises the pipeline in tests |
+| `mind/` | Python mind service (uv): Actor Protocol server on loopback with a per-run token, budget ledger, a no-model `random_legal` mind |
+| `tools/test.sh` | Runs Godot headless tests, Python tests, the log contract test, and an end-to-end match with Godot talking to the mind service |
+
+```sh
+GODOT=/Applications/Godot.app/Contents/MacOS/Godot tools/test.sh
+```
+
 ## Getting the reference repos
 
 ```sh

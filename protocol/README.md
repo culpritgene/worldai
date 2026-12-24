@@ -1,0 +1,8 @@
+# protocol
+
+The contract between the Godot runtime and everything outside it. These JSON Schemas are the source of truth; the GDScript and Python code follow them, and the contract tests in `mind/tests` check real Godot output against them.
+
+- `event.schema.json`: one line of an event log. Core event types are listed in the schema; games add their own as `<game>.<name>`.
+- `actor_protocol.schema.json`: Actor Protocol v1, the WebSocket messages between Godot and the mind service (`hello`, `decide`, `intent`, `perceive`, `cancel`, `error`).
+
+Changing a schema means bumping `version` in the protocol when it breaks old peers.

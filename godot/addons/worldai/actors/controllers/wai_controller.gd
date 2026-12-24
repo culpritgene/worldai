@@ -21,6 +21,11 @@ func on_perceive(_event: WaiEvent) -> void:
 	pass
 
 
+## The runtime stopped waiting for this decision.
+func cancel(_decision_id: String) -> void:
+	pass
+
+
 ## Short label written into logs ("script", "llm", "human", ...).
 func kind() -> String:
 	return "none"

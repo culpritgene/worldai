@@ -12,15 +12,17 @@ import logging
 import os
 import secrets
 import time
+from typing import Any
 
 import websockets
 from websockets.asyncio.server import ServerConnection, serve
 
 from . import protocol as p
 from .ledger import Ledger
-from .minds import REGISTRY, Mind
+from .minds import REGISTRY, Mind, make_mind
 
 log = logging.getLogger("worldai.mind")
+MAX_MESSAGE = 16 * 1024 * 1024  # an actor's history is sent again after a reconnect
 
 
 class Session:
@@ -31,14 +33,20 @@ class Session:
         self.ledger = ledger
         self.minds: dict[str, Mind] = {}
         self.tasks: dict[str, asyncio.Task[None]] = {}
+        self.unread: dict[str, list[dict[str, Any]]] = {}  # events for actors whose mind is not built yet
+        self.checks: set[asyncio.Task[None]] = set()
 
     def mind_for(self, actor_id: str, kind: str) -> Mind:
         if actor_id not in self.minds:
-            cls = REGISTRY.get(kind)
-            if cls is None:
-                raise KeyError(f"unknown mind {kind!r}")
-            self.minds[actor_id] = cls(actor_id)
+            self.minds[actor_id] = make_mind(kind, actor_id)
+            self.minds[actor_id].perceive(self.unread.pop(actor_id, []))
         return self.minds[actor_id]
+
+    def perceive(self, msg: p.Perceive) -> None:
+        if msg.actor_id in self.minds:
+            self.minds[msg.actor_id].perceive(msg.events)
+        else:
+            self.unread.setdefault(msg.actor_id, []).extend(msg.events)
 
     async def send(self, msg: p._Msg) -> None:
         await self.ws.send(p.dump(msg))
@@ -62,6 +70,17 @@ class Session:
             await self.send(p.Error(decision_id=req.decision_id, message=str(exc)))
         finally:
             self.tasks.pop(req.decision_id, None)
+
+    async def handle_health(self, req: p.Health) -> None:
+        try:
+            mind = self.mind_for(req.actor_id, req.mind)
+            detail = await mind.health() if req.deep else "service is up"
+            ok = True
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            ok, detail = False, str(exc)
+        await self.send(p.HealthOk(actor_id=req.actor_id, deep=req.deep, ok=ok, detail=detail))
 
 
 async def handler(ws: ServerConnection, token: str, ledger_factory=Ledger) -> None:
@@ -87,8 +106,11 @@ async def handler(ws: ServerConnection, token: str, ledger_factory=Ledger) -> No
             elif isinstance(msg, p.Decide):
                 session.tasks[msg.decision_id] = asyncio.create_task(session.handle_decide(msg))
             elif isinstance(msg, p.Perceive):
-                if msg.actor_id in session.minds:
-                    session.minds[msg.actor_id].perceive(msg.events)
+                session.perceive(msg)
+            elif isinstance(msg, p.Health):
+                check = asyncio.create_task(session.handle_health(msg))
+                session.checks.add(check)
+                check.add_done_callback(session.checks.discard)
             elif isinstance(msg, p.Cancel):
                 task = session.tasks.pop(msg.decision_id, None)
                 if task:
@@ -96,12 +118,12 @@ async def handler(ws: ServerConnection, token: str, ledger_factory=Ledger) -> No
     except websockets.ConnectionClosed:
         pass
     finally:
-        for task in session.tasks.values():
+        for task in [*session.tasks.values(), *session.checks]:
             task.cancel()
 
 
 async def serve_forever(host: str, port: int, token: str) -> None:
-    async with serve(lambda ws: handler(ws, token), host, port):
+    async with serve(lambda ws: handler(ws, token), host, port, max_size=MAX_MESSAGE):
         log.info("mind service on ws://%s:%d", host, port)
         await asyncio.get_running_loop().create_future()
 

@@ -286,6 +286,8 @@ func _collect(step: WaiStep) -> Dictionary:
 			if intent == null:
 				continue
 		commit(WaiEvent.make("intent.submitted", {"decision_id": r.decision_id, "intent": intent.to_dict(), "source": source}, r.actor_id, [r.actor_id]))
+		if intent.speech != "":
+			commit(WaiEvent.make("actor.said", {"text": intent.speech}, r.actor_id))
 		if source == "controller" and intent.note != "":
 			commit(WaiEvent.make("mind.note", {"decision_id": r.decision_id, "note": intent.note}, r.actor_id, [r.actor_id]))
 		accepted[r.actor_id] = intent

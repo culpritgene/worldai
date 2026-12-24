@@ -4,6 +4,8 @@ extends RefCounted
 ## answers after the request is closed (timeout, cancel) are ignored.
 
 signal fulfilled(request: WaiDecisionRequest)
+## No answer is coming (service error, connection lost). `failure` says why.
+signal failed(request: WaiDecisionRequest)
 
 var decision_id: String
 var actor_id: String
@@ -19,6 +21,7 @@ var deadline_ms: int = 0
 var issued_at_ms: int = 0
 var intent: WaiIntent = null
 var closed: bool = false
+var failure: String = ""
 
 
 func fulfill(p_intent: WaiIntent) -> void:
@@ -27,6 +30,14 @@ func fulfill(p_intent: WaiIntent) -> void:
 	intent = p_intent
 	closed = true
 	fulfilled.emit(self)
+
+
+func fail(reason: String) -> void:
+	if closed:
+		return
+	failure = reason
+	closed = true
+	failed.emit(self)
 
 
 func close() -> void:

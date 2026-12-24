@@ -23,6 +23,10 @@ class Mind(ABC):
         memory.rebuild() can reproduce it."""
         self.memory.extend(events)
 
+    async def health(self) -> str:
+        """Check that this mind can decide. Raise when it cannot. Returns a short detail."""
+        return "no model needed"
+
     @classmethod
     def restore(cls, actor_id: str, log_events: list[dict[str, Any]], sees_all: bool = False) -> "Mind":
         from ..memory import rebuild

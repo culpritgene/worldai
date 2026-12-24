@@ -30,6 +30,12 @@
     },
     {
       "$ref": "#/$defs/pong"
+    },
+    {
+      "$ref": "#/$defs/health"
+    },
+    {
+      "$ref": "#/$defs/health_ok"
     }
   ],
   "$defs": {
@@ -373,6 +379,60 @@
         "max_distance_m": {
           "type": "number",
           "exclusiveMinimum": 0
+        }
+      }
+    },
+    "health": {
+      "type": "object",
+      "description": "Is the mind behind this actor reachable? shallow: the service answers. deep: the mind also makes a minimal round trip to its model.",
+      "required": [
+        "type",
+        "actor_id",
+        "mind",
+        "deep"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "health"
+        },
+        "actor_id": {
+          "type": "string"
+        },
+        "mind": {
+          "type": "string"
+        },
+        "deep": {
+          "type": "boolean"
+        }
+      }
+    },
+    "health_ok": {
+      "type": "object",
+      "required": [
+        "type",
+        "actor_id",
+        "deep",
+        "ok",
+        "detail"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "health_ok"
+        },
+        "actor_id": {
+          "type": "string"
+        },
+        "deep": {
+          "type": "boolean"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "detail": {
+          "type": "string",
+          "description": "Latency when ok, else the reason."
         }
       }
     }

@@ -10,6 +10,8 @@ var controller: WaiController
 ## minds keep their own memory in the mind service.
 var seen: Array[WaiEvent] = []
 var decisions_made: int = 0
+## Set for actors with a body: runs the in-engine behaviours the mind directs.
+var behaviors: WaiBehaviorHost
 
 
 static func make(p_id: String, p_role: WaiRole, p_controller: WaiController) -> WaiActor:

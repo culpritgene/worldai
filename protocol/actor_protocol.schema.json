@@ -87,6 +87,29 @@
         "note": {
           "type": "string",
           "description": "Private memory note. Committed as a mind.note event only this actor perceives, so memory can be rebuilt from the log."
+        },
+        "kind": {
+          "enum": [
+            "action",
+            "directive"
+          ],
+          "description": "action (default): a game action from `actions`. directive: steer an in-engine behaviour from `behaviors`."
+        },
+        "op": {
+          "enum": [
+            "start",
+            "adjust",
+            "stop"
+          ],
+          "description": "Directives only. start: `action` names the behaviour and `args` are its goal and parameters. adjust: `args` are parameters to change on the running behaviour. stop: end it."
+        },
+        "limits": {
+          "$ref": "#/$defs/limits"
+        },
+        "wake_after_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Real-time play: ask this actor again after this long even if nothing wakes it sooner. Omitted or 0 means the game's default."
         }
       }
     },
@@ -196,6 +219,17 @@
         },
         "budget": {
           "$ref": "#/$defs/budget"
+        },
+        "behaviors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/action_spec"
+          },
+          "description": "In-engine behaviours this actor may start now with a directive. Same shape as an action spec."
+        },
+        "running_behavior": {
+          "type": "string",
+          "description": "Behaviour holding the actor's body right now, if any. adjust and stop apply to it."
         }
       }
     },
@@ -324,6 +358,21 @@
         "t": {
           "type": "integer",
           "description": "Echo of the ping's t."
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "description": "Bounds on a started behaviour. Hitting one ends it with a behavior.failed report, so a report always comes.",
+      "additionalProperties": false,
+      "properties": {
+        "timeout_s": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max_distance_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
         }
       }
     }

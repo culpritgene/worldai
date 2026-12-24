@@ -20,10 +20,22 @@ class ActionSpec(_Msg):
     power: Literal["none", "rules", "code"] | None = None
 
 
+class Limits(_Msg):
+    timeout_s: float | None = Field(default=None, gt=0)
+    max_distance_m: float | None = Field(default=None, gt=0)
+
+
 class IntentBody(_Msg):
+    """kind "action": a game action. kind "directive": steer an in-engine behaviour;
+    op start (action = behaviour name, args, limits), adjust (args) or stop."""
+
     action: str
     args: dict[str, Any]
     speech: str | None = None
+    kind: Literal["action", "directive"] | None = None
+    op: Literal["start", "adjust", "stop"] | None = None
+    limits: Limits | None = None
+    wake_after_ms: int | None = Field(default=None, ge=0)
     note: str | None = None
 
 
@@ -61,6 +73,8 @@ class Decide(_Msg):
     actions: list[ActionSpec] = Field(min_length=1)
     deadline_ms: int
     budget: Budget | None = None
+    behaviors: list[ActionSpec] = []
+    running_behavior: str | None = None
 
 
 class Intent(_Msg):

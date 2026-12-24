@@ -9,3 +9,5 @@ extends Resource
 @export var lockstep_timeout_ms: int = 120000
 ## Decisions an actor may make per match before it is switched to fallbacks. 0 = no limit.
 @export var max_decisions_per_actor: int = 0
+## Real-time matches: end the match after this much simulated time. 0 = no limit.
+@export var max_match_seconds: float = 0.0

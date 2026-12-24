@@ -5,6 +5,7 @@ config_version=5
 
 config/name="worldai"
 config/description="Framework for AI actors in Godot games"
+run/main_scene="res://games/pilot_room/pilot_room_demo.tscn"
 config/features=PackedStringArray("4.7")
 
 [editor_plugins]

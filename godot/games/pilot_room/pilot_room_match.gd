@@ -36,11 +36,17 @@ static func build(parent: Node, controller: WaiController) -> PilotRoomMatch:
 	return m
 
 
-## The navigation map and the body's floor contact need a couple of physics frames.
+## Wait until the navigation map is built and the body stands on the floor.
+## The map is built asynchronously, so a fixed number of frames is not enough.
 func ready() -> void:
-	for i in 3:
+	var frames := 0
+	while frames < 3 or not world.nav_ready():
 		await runner.get_tree().physics_frame
 		body.drive(Vector3.ZERO, 0.0)
+		frames += 1
+		if frames > 1200:
+			push_error("pilot room: navigation map was not built after %d physics frames" % frames)
+			return
 
 
 func dispose() -> void:

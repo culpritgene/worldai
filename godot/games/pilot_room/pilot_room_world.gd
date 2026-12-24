@@ -15,13 +15,19 @@ const DOORWAY_HALF := 1.0
 const CARRY_OFFSET := Vector3(0, 2.15, 0)
 
 var entities: Dictionary = {}  # id -> Node3D
+## This scene's own navigation map. Scenes that share the default map see each
+## other's regions, and a freed scene's region lingers until the next map sync.
+var nav_map: RID
 var _nav: NavigationRegion3D
 var _door_shape: CollisionShape3D
 
 
 func _ready() -> void:
+	nav_map = NavigationServer3D.map_create()
+	NavigationServer3D.map_set_active(nav_map, true)
 	_nav = NavigationRegion3D.new()
 	add_child(_nav)
+	_nav.set_navigation_map(nav_map)
 	_box(_nav, "Floor", Vector3(0, -0.1, 0), Vector3(HALF_X * 2, 0.2, HALF_Z * 2), Color(0.34, 0.37, 0.42))
 	var wall := Color(0.62, 0.6, 0.56)
 	_box(_nav, "WallN", Vector3(0, 1, -HALF_Z - 0.15), Vector3(HALF_X * 2 + 0.6, 2, 0.3), wall)
@@ -67,6 +73,19 @@ func spawn_body(actor_id: String, at: Vector3, color: Color) -> WaiBody3D:
 	body.global_position = at
 	entities[actor_id] = body
 	return body
+
+
+func _exit_tree() -> void:
+	if nav_map.is_valid():
+		NavigationServer3D.free_rid(nav_map)
+		nav_map = RID()
+
+
+## True once the navigation server has built this scene's map, which happens a
+## few frames after _ready (more on a busy machine). Paths are empty before that.
+func nav_ready() -> bool:
+	return NavigationServer3D.map_get_iteration_id(nav_map) > 0 \
+		and not NavigationServer3D.map_get_path(nav_map, Vector3(-4, 0, 2), Vector3(4, 0, 2), true).is_empty()
 
 
 func query() -> WaiWorldQuery:
@@ -164,4 +183,4 @@ class _Query extends WaiWorldQuery:
 		return found if found != null else ""
 
 	func path(from: Vector3, to: Vector3) -> PackedVector3Array:
-		return NavigationServer3D.map_get_path(_w.get_world_3d().navigation_map, from, to, true)
+		return NavigationServer3D.map_get_path(_w.nav_map, from, to, true)

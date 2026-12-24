@@ -4,23 +4,64 @@
   "title": "WorldAI event",
   "description": "One line of an event log (JSONL). Events are the only way world state changes; replaying them through a ruleset's reducer rebuilds the state exactly.",
   "type": "object",
-  "required": ["seq", "tick", "type", "actor", "cause", "visibility", "payload"],
+  "required": [
+    "seq",
+    "tick",
+    "type",
+    "actor",
+    "cause",
+    "visibility",
+    "payload"
+  ],
   "additionalProperties": false,
   "properties": {
-    "seq": {"type": "integer", "minimum": 0, "description": "Position in the log, assigned at commit, strictly increasing."},
-    "tick": {"type": "integer", "minimum": 0, "description": "Simulation step the event was committed in."},
-    "wall_ms": {"type": "integer", "minimum": 0, "description": "Milliseconds since match start, wall clock. Informational only; replay never depends on it."},
-    "type": {"type": "string", "pattern": "^[a-z][a-z0-9_.]*$", "description": "Event type. Core types are listed in core_event_types; games add their own, namespaced as <game>.<name>."},
-    "actor": {"type": "string", "description": "Actor the event is about or came from; empty string for the world or the system."},
-    "cause": {"type": "integer", "minimum": -1, "description": "seq of the event that caused this one, or -1."},
+    "seq": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Position in the log, assigned at commit, strictly increasing."
+    },
+    "tick": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Simulation step the event was committed in."
+    },
+    "wall_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Milliseconds since match start, wall clock. Informational only; replay never depends on it."
+    },
+    "type": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.]*$",
+      "description": "Event type. Core types are listed in core_event_types; games add their own, namespaced as <game>.<name>."
+    },
+    "actor": {
+      "type": "string",
+      "description": "Actor the event is about or came from; empty string for the world or the system."
+    },
+    "cause": {
+      "type": "integer",
+      "minimum": -1,
+      "description": "seq of the event that caused this one, or -1."
+    },
     "visibility": {
       "description": "Who may perceive the event: \"public\", or an explicit list of actor ids.",
       "oneOf": [
-        {"const": "public"},
-        {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+        {
+          "const": "public"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        }
       ]
     },
-    "payload": {"type": "object"}
+    "payload": {
+      "type": "object"
+    }
   },
   "core_event_types": {
     "match.started": "payload: {seed, game, actors: [{id, role}]}",
@@ -29,6 +70,9 @@
     "intent.submitted": "payload: {decision_id?, intent, source} where source is controller | fallback | behavior (no decision_id)",
     "intent.rejected": "payload: {decision_id?, intent, reason, source?}",
     "decision.timed_out": "payload: {decision_id}",
+    "mind.note": "payload: {decision_id, note}; visible to the author only",
+    "actor.unreachable": "payload: {controller}; public",
+    "actor.reachable": "payload: {controller}; public",
     "actor.said": "payload: {text}. Public line spoken with an accepted intent (real-time play)",
     "behavior.started": "payload: {behavior, args, limits}",
     "behavior.adjusted": "payload: {behavior, args}",

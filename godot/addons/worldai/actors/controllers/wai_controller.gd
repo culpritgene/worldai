@@ -11,6 +11,12 @@ func decide(_request: WaiDecisionRequest) -> void:
 	pass
 
 
+## False while the mind behind this controller cannot answer (service down,
+## heartbeat missed). The runner logs every change and stops waiting on it.
+func is_reachable() -> bool:
+	return true
+
+
 func on_perceive(_event: WaiEvent) -> void:
 	pass
 

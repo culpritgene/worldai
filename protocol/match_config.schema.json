@@ -1,0 +1,382 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://worldai.local/protocol/match_config.schema.json",
+  "title": "WorldAI match config",
+  "description": "Every switch a match has, in one JSON file. Each property's x-switch says how hard it is to change: toggle = edit this file, takes effect next match; live = can also change mid-match; code = needs code written; fixed = an architecture choice. status: built, pr2 (in the pilot PR) or planned. answer = which of Denis's design answers (2026-12-24) it comes from. The switch board is drawn from this file.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "seed": {
+      "type": "integer",
+      "default": 0,
+      "description": "Seeds the ruleset's randomness; same seed and same intents give the same match.",
+      "x-switch": {
+        "label": "Random seed",
+        "ease": "toggle",
+        "status": "built",
+        "answer": null
+      }
+    },
+    "time": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "lockstep",
+            "live"
+          ],
+          "default": "lockstep",
+          "description": "lockstep waits for every answer (headless, video); live runs on the wall clock with deadlines (playing alongside the AIs).",
+          "x-switch": {
+            "label": "Time mode",
+            "ease": "toggle",
+            "status": "built",
+            "answer": 2
+          }
+        },
+        "decision_deadline_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "description": "Live mode: how long an actor may think before its fallback is used. 0 = no limit.",
+          "x-switch": {
+            "label": "Decision deadline",
+            "ease": "toggle",
+            "status": "built",
+            "answer": 2
+          }
+        },
+        "lockstep_timeout_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 120000,
+          "description": "Lockstep mode: the longest a dead controller can hold a headless run.",
+          "x-switch": {
+            "label": "Lockstep safety timeout",
+            "ease": "toggle",
+            "status": "built",
+            "answer": 2
+          }
+        }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_decisions_per_actor": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "description": "After this many decisions an actor only gets fallbacks. 0 = no limit.",
+          "x-switch": {
+            "label": "Decisions per actor",
+            "ease": "toggle",
+            "status": "built",
+            "answer": 2
+          }
+        },
+        "actor_tokens": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Enforced by the mind service ledger. The ledger exists; reading this value from the match file is next.",
+          "x-switch": {
+            "label": "Tokens per actor",
+            "ease": "toggle",
+            "status": "built",
+            "answer": 2
+          }
+        },
+        "actor_cost_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Enforced by the mind service ledger. The ledger exists; reading this value from the match file is next.",
+          "x-switch": {
+            "label": "Cost per actor",
+            "ease": "toggle",
+            "status": "built",
+            "answer": 2
+          }
+        },
+        "match_cost_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Enforced by the mind service ledger. The ledger exists; reading this value from the match file is next.",
+          "x-switch": {
+            "label": "Cost per match",
+            "ease": "toggle",
+            "status": "built",
+            "answer": 2
+          }
+        }
+      }
+    },
+    "reachability": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "heartbeat_ms": {
+          "type": "integer",
+          "minimum": 50,
+          "default": 1000,
+          "description": "How often the runtime pings each mind service.",
+          "x-switch": {
+            "label": "Heartbeat interval",
+            "ease": "toggle",
+            "status": "built",
+            "answer": 2
+          }
+        },
+        "miss_limit": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 3,
+          "description": "A mind is marked unreachable after this many missed pongs; loss and return are logged as public events.",
+          "x-switch": {
+            "label": "Missed heartbeats allowed",
+            "ease": "toggle",
+            "status": "built",
+            "answer": 2
+          }
+        },
+        "on_unreachable": {
+          "enum": [
+            "fallback",
+            "pause"
+          ],
+          "default": "fallback",
+          "description": "fallback: use the ruleset's fallback at once. pause: hold its decisions open until it returns (for a world AI that must not vanish at a bad moment).",
+          "x-switch": {
+            "label": "When a mind is unreachable",
+            "ease": "toggle",
+            "status": "built",
+            "answer": 2
+          }
+        }
+      }
+    },
+    "log": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "enum": [
+            "full",
+            "acted"
+          ],
+          "default": "full",
+          "description": "full: every event. acted: drop requests nobody acted on. State-changing events and every submitted or rejected intent are always kept, so replay never breaks.",
+          "x-switch": {
+            "label": "Log detail",
+            "ease": "toggle",
+            "status": "built",
+            "answer": 3
+          }
+        },
+        "per_game_filter": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "If logs reach gigabytes even compressed, each game declares which high-rate inputs to drop (e.g. inputs on cooldown).",
+          "x-switch": {
+            "label": "Per-game log filter",
+            "ease": "code",
+            "status": "planned",
+            "answer": 3
+          }
+        }
+      }
+    },
+    "memory": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "const": "log",
+          "default": "log",
+          "description": "Memory is rebuilt from the log: an actor remembers what it perceived plus its own private notes (mind.note). Minds keep nothing the log does not have.",
+          "x-switch": {
+            "label": "Actor memory source",
+            "ease": "fixed",
+            "status": "built",
+            "answer": 4
+          }
+        }
+      }
+    },
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "approvers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Who must approve a rules or code change: Denis, a game master, other world AIs.",
+          "x-switch": {
+            "label": "Approvers for world changes",
+            "ease": "toggle",
+            "status": "planned",
+            "answer": 7
+          }
+        },
+        "threshold": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "description": "0 = auto-apply. Not used in the first games.",
+          "x-switch": {
+            "label": "Approvals needed (multisig)",
+            "ease": "toggle",
+            "status": "planned",
+            "answer": 7
+          }
+        }
+      }
+    },
+    "sandbox": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "language": {
+          "enum": [
+            "lua",
+            "wasm"
+          ],
+          "description": "Language for code-power patches by world AIs. Lua or WebAssembly, chosen by a spike.",
+          "x-switch": {
+            "label": "Sandbox language for AI code",
+            "ease": "code",
+            "status": "planned",
+            "answer": 6
+          }
+        }
+      }
+    },
+    "roles": {
+      "type": "object",
+      "description": "Role name to capabilities.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Action names this role may ever submit.",
+            "x-switch": {
+              "label": "Allowed actions",
+              "ease": "toggle",
+              "status": "built",
+              "answer": null
+            }
+          },
+          "power": {
+            "enum": [
+              "none",
+              "rules",
+              "code"
+            ],
+            "default": "none",
+            "description": "none: act inside the rules (in-world characters, always). rules: change rules as data. code: submit sandboxed code (world AIs only).",
+            "x-switch": {
+              "label": "Power over the world",
+              "ease": "toggle",
+              "status": "built",
+              "answer": 6
+            }
+          },
+          "sees_all": {
+            "type": "boolean",
+            "default": false,
+            "description": "true: perceives every event, private ones included (an admin who knows who the mafia is). false: sees only what a player would.",
+            "x-switch": {
+              "label": "Game master sees hidden info",
+              "ease": "toggle",
+              "status": "built",
+              "answer": 8
+            }
+          }
+        }
+      }
+    },
+    "actors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "controller": {
+            "enum": [
+              "script",
+              "human",
+              "llm",
+              "external",
+              "replay"
+            ],
+            "description": "script, human, llm (via the mind service), external (any MCP client such as Claude Code; planned), replay. Swappable mid-match.",
+            "x-switch": {
+              "label": "Who controls this actor",
+              "ease": "live",
+              "status": "built",
+              "answer": 9
+            }
+          },
+          "mind": {
+            "type": "string",
+            "description": "Mind kind in the service: random_legal (built), claude (pilot PR), Claude Code over MCP (next), Codex and Antigravity (later).",
+            "x-switch": {
+              "label": "Mind or model behind it",
+              "ease": "toggle",
+              "status": "pr2",
+              "answer": 9
+            }
+          },
+          "low_level": {
+            "enum": [
+              "scripted",
+              "trained_policy",
+              "task_vector_mix"
+            ],
+            "default": "scripted",
+            "description": "Scripted behaviours now; a trained policy (e.g. ONNX) or a mix of task vectors later plugs in behind the same behaviour interface.",
+            "x-switch": {
+              "label": "Low-level body control",
+              "ease": "code",
+              "status": "pr2",
+              "answer": 5
+            }
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "controller"
+        ]
+      }
+    },
+    "scope": {
+      "const": "game_world",
+      "default": "game_world",
+      "description": "The game world only. No robots or outside software.",
+      "x-switch": {
+        "label": "What agents can reach",
+        "ease": "fixed",
+        "status": "built",
+        "answer": 10
+      }
+    }
+  }
+}

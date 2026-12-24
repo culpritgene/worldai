@@ -161,6 +161,10 @@ func _test_mind_service_drives_the_body() -> void:
 	var client := WaiMindClient.new()
 	root.add_child(client)
 	_check(client.connect_to_service(OS.get_environment("WAI_MIND_URL"), OS.get_environment("WAI_MIND_TOKEN"), "pilot") == OK, "connect to mind service")
+	var t0 := Time.get_ticks_msec()
+	while not client.is_reachable() and Time.get_ticks_msec() - t0 < 5000:
+		await process_frame
+	_check(client.is_reachable(), "mind service handshake completes")
 	var m := await _match(WaiLLMController.make(client, "random_legal"), 20.0)
 	m.runner.ruleset.set("wake_s", 1.0)
 	m.runner.budget.lockstep_timeout_ms = 5000

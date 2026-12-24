@@ -36,6 +36,9 @@ func _ready() -> void:
 	_match.body.add_child(_bubble)
 	_status.text = "Mind: %s    Goal: %s" % [controller.kind(), PilotRoomRules.GOAL]
 	await _match.ready()
+	var waited_from := Time.get_ticks_msec()  # give the mind service a moment to finish its handshake
+	while not controller.is_reachable() and Time.get_ticks_msec() - waited_from < 5000:
+		await get_tree().process_frame
 	var result: Dictionary = await runner.run_match()
 	_say("Done." if result.get("success", false) else "Out of time.")
 	print("match ended: %s  log: %s" % [result, ProjectSettings.globalize_path(log_path)])
@@ -64,6 +67,10 @@ func _on_event(e: WaiEvent) -> void:
 	match e.type:
 		"decision.requested":
 			_line("[mind] thinking…")
+		"actor.unreachable":
+			_line("[mind] unreachable")
+		"actor.reachable":
+			_line("[mind] reachable again")
 		"decision.timed_out":
 			_line("[mind] no answer in time")
 		"intent.submitted":

@@ -25,6 +25,9 @@ var limits: Dictionary = {}
 ## Real-time play: wake this actor for its next decision after this long even
 ## if nothing it listens for happens. 0 = the ruleset's default.
 var wake_after_ms: int = 0
+## Private note the mind wants to remember. Committed as a mind.note event that
+## only this actor perceives, so its memory can be rebuilt from the log.
+var note: String = ""
 
 
 static func make(p_action: String, p_args: Dictionary = {}, p_speech: String = "") -> WaiIntent:
@@ -72,6 +75,8 @@ func to_dict() -> Dictionary:
 			d["limits"] = limits
 	if wake_after_ms > 0:
 		d["wake_after_ms"] = wake_after_ms
+	if note != "":
+		d["note"] = note
 	return d
 
 
@@ -81,6 +86,7 @@ static func from_dict(d: Dictionary) -> WaiIntent:
 	i.op = str(d.get("op", ""))
 	i.limits = _dict(d.get("limits"))
 	i.wake_after_ms = maxi(0, int(d.get("wake_after_ms", 0)))
+	i.note = str(d.get("note", ""))
 	return i
 
 

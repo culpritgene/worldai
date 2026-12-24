@@ -1,0 +1,36 @@
+{
+  "seed": 7,
+  "time": {"mode": "live", "decision_deadline_ms": 0},
+  "log": {"detail": "acted"},
+  "reachability": {"heartbeat_ms": 1000, "miss_limit": 5, "on_unreachable": "fallback"},
+  "roles": {
+    "golfer": {"actions": ["swing"], "power": "none", "sees_all": false},
+    "world": {"actions": ["shape_world", "watch"], "power": "code", "sees_all": false}
+  },
+  "actors": [
+    {"id": "you", "role": "golfer", "controller": "human"},
+    {"id": "birdie", "role": "golfer", "controller": "llm", "mind": "claude_code:sonnet"},
+    {"id": "world", "role": "world", "controller": "llm", "mind": "claude_code:opus"}
+  ],
+  "game": {
+    "holes": 3,
+    "max_strokes": 10,
+    "changes_per_turn": 3,
+    "max_laws": 4,
+    "idle_check_s": 180,
+    "aim_error_deg": 1.2,
+    "power_error": 0.025,
+    "actors": {
+      "birdie": {
+        "timeout_s": 90,
+        "if_unreachable": "stand_in",
+        "persona": "You are Birdie, a sharp and competitive golfer. You want to win. You enjoy friendly trash talk, one short sentence at most."
+      },
+      "world": {
+        "timeout_s": 120,
+        "if_unreachable": "stand_in",
+        "persona": "You are the World: the land, the weather and the rulebook. You are playful and a little theatrical. You want an exciting match that either golfer can still win, and you take no side."
+      }
+    }
+  }
+}

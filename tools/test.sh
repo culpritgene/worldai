@@ -18,11 +18,15 @@ echo "== Godot tests"
 echo "== Godot real-time and 3D pilot tests"
 "$GODOT" --headless --fixed-fps 60 --path "$ROOT/godot" -s tests/run_pilot_tests.gd
 
+echo "== Golf tests"
+"$GODOT" --headless --path "$ROOT/godot" -s tests/run_golf_tests.gd
+
 echo "== Python tests"
 (cd "$ROOT/mind" && uv run pytest -q)
 
 echo "== end-to-end: Godot <-> mind service"
 export WAI_MIND_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+export WAI_CLAUDE_BIN="$ROOT/mind/tests/fake_claude.py"  # Claude Code minds without a model
 (cd "$ROOT/mind" && uv run worldai-mind --port "$PORT") &
 MIND_PID=$!
 trap 'kill $MIND_PID 2>/dev/null || true' EXIT
@@ -32,3 +36,5 @@ for _ in $(seq 50); do
 done
 WAI_MIND_URL="ws://127.0.0.1:$PORT" "$GODOT" --headless --path "$ROOT/godot" -s tests/run_tests.gd
 WAI_MIND_URL="ws://127.0.0.1:$PORT" "$GODOT" --headless --fixed-fps 60 --path "$ROOT/godot" -s tests/run_pilot_tests.gd
+WAI_MIND_URL="ws://127.0.0.1:$PORT" "$GODOT" --headless --path "$ROOT/godot" -s tests/run_golf_tests.gd
+WAI_GOLF_TEST_MIND=claude_code:sonnet WAI_MIND_URL="ws://127.0.0.1:$PORT" "$GODOT" --headless --path "$ROOT/godot" -s tests/run_golf_tests.gd

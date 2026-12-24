@@ -1,0 +1,105 @@
+import asyncio
+import json
+from pathlib import Path
+
+import jsonschema
+import pytest
+
+from worldai_mind import protocol as p
+from worldai_mind.memory import read_log
+from worldai_mind.minds import ClaudeCodeMind, make_mind
+from worldai_mind.minds.claude_code import answer_schema, parse_result, render_memory
+from worldai_mind.server import Session
+
+FAKE = str(Path(__file__).with_name("fake_claude.py"))
+WATCH = p.ActionSpec(name="watch", description="wait", args={"type": "object", "properties": {}, "additionalProperties": False})
+REQUEST = p.Decide(decision_id="d1", actor_id="w", mind="claude_code", observation={"parts": [{"type": "text", "text": "You are the World."}]}, actions=[WATCH], deadline_ms=0)
+
+
+def event(seq, type_, payload, actor="", visibility="public"):
+    return {"seq": seq, "tick": 0, "type": type_, "actor": actor, "cause": -1, "visibility": visibility, "payload": payload}
+
+
+@pytest.fixture
+def mind(monkeypatch):
+    monkeypatch.setenv("WAI_CLAUDE_BIN", FAKE)
+    return ClaudeCodeMind("w")
+
+
+def test_decides_through_the_command(mind):
+    intent, usage = asyncio.run(mind.decide(REQUEST))
+    assert intent.action == "watch" and usage.input_tokens == 15 and usage.cost_usd == 0.001
+    assert "answered" in asyncio.run(mind.health())
+
+
+def test_errors_carry_claudes_own_words(mind, monkeypatch):
+    monkeypatch.setenv("FAKE_CLAUDE_ERROR", "Please run /login")
+    with pytest.raises(RuntimeError, match="/login"):
+        asyncio.run(mind.decide(REQUEST))
+    with pytest.raises(RuntimeError, match="/login"):
+        asyncio.run(mind.health())
+
+
+def test_missing_command_is_explained(mind):
+    mind.bin = "/no/such/claude"
+    with pytest.raises(RuntimeError, match="not found"):
+        asyncio.run(mind.decide(REQUEST))
+
+
+def test_cancelled_decision_stops_the_process(mind, monkeypatch):
+    monkeypatch.setenv("FAKE_CLAUDE_SLEEP", "30")
+
+    async def go():
+        task = asyncio.create_task(mind.decide(REQUEST))
+        await asyncio.sleep(0.4)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 3)
+
+    asyncio.run(go())
+
+
+def test_answer_schema_accepts_only_offered_actions():
+    schema = answer_schema(REQUEST)
+    jsonschema.validate({"choice": {"action": "watch", "args": {}}, "say": "hi"}, schema)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({"choice": {"action": "swing", "args": {}}}, schema)
+
+
+def test_result_without_an_answer_is_an_error():
+    with pytest.raises(RuntimeError, match="no structured answer"):
+        parse_result(json.dumps({"is_error": False, "subtype": "success", "result": "hello"}))
+    with pytest.raises(RuntimeError, match="boom"):
+        parse_result("", "boom")
+
+
+def test_memory_is_rebuilt_from_the_log(tmp_path):
+    events = [
+        event(0, "match.started", {}),
+        event(1, "golf.shot", {"club": "wedge", "track": [[0, 0, 0]] * 50}, "you"),
+        event(2, "mind.note", {"note": "mine"}, "w", ["w"]),
+        event(3, "mind.note", {"note": "secret"}, "birdie", ["birdie"]),
+        event(4, "actor.said", {"text": "ha"}, "birdie"),
+    ]
+    live = ClaudeCodeMind("w")
+    for e in events:
+        if e["visibility"] == "public" or "w" in e["visibility"]:
+            live.perceive([e])
+    path = tmp_path / "log.jsonl"
+    path.write_text("\n".join(json.dumps(e) for e in events))
+    rebuilt = ClaudeCodeMind.restore("w", read_log(path))
+    text = render_memory(rebuilt.memory)
+    assert text == render_memory(live.memory)
+    assert "mine" in text and "secret" not in text and "track" not in text
+
+
+def test_events_before_the_first_decision_are_not_lost():
+    session = Session(None, None)
+    session.perceive(p.Perceive(actor_id="a", events=[event(0, "x.y", {})]))
+    assert len(session.mind_for("a", "random_legal").memory) == 1
+
+
+def test_model_after_colon():
+    assert make_mind("claude_code:opus", "a").model == "opus"
+    with pytest.raises(KeyError):
+        make_mind("nope", "a")

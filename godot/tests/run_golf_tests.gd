@@ -17,6 +17,7 @@ func _run_all() -> void:
 	_test_laws_change_flight()
 	await _test_scripted_match()
 	await _test_world_changes_are_judged()
+	await _test_world_may_not_sleep()
 	await _test_world_power_limits_its_changes()
 	await _test_guard_covers_a_lost_world()
 	if OS.get_environment("WAI_MIND_URL") != "":
@@ -123,7 +124,7 @@ func _test_scripted_match() -> void:
 
 ## Let the world play one list of changes on its first turn, then stop there.
 func _world_turn(changes: Array, power: String = "code") -> GolfMatch:
-	var c := _config({"holes": 1, "changes_per_turn": 20})
+	var c := _config({"holes": 1, "changes_per_turn": 20, "quiet_rounds_allowed": 99})
 	c["roles"]["world"]["power"] = power
 	var m := GolfMatch.build(root, c)
 	var first := [true]
@@ -163,6 +164,21 @@ func _test_world_changes_are_judged() -> void:
 	m.dispose()
 
 
+func _test_world_may_not_sleep() -> void:
+	var m := GolfMatch.build(root, _config({"holes": 1}))
+	var offers: Array = []
+	(m.runner.actors["world"] as WaiActor).set_controller(WaiScriptController.make(func(r: WaiDecisionRequest) -> WaiIntent:
+		offers.append("watch" in r.action_names())
+		return WaiIntent.make("watch") if offers[-1] else WaiIntent.make("shape_world", {"changes": [{"op": "wind", "speed": 1, "toward_deg": 0}]})))
+	for g: String in ["you", "birdie"]:  # tap along, so the hole lasts
+		(m.runner.actors[g] as WaiActor).set_controller(WaiScriptController.make(func(_r: WaiDecisionRequest) -> WaiIntent:
+			return WaiIntent.make("swing", {"club": "wedge", "aim_deg": 0, "power": 0.05})))
+	await m.runner.run_match()
+	_check(offers.slice(0, 5) == [false, true, false, true, false], "watching is offered only after a change: %s" % [offers])
+	print("pass  the world may rest one round, not two")
+	m.dispose()
+
+
 func _test_world_power_limits_its_changes() -> void:
 	var tries := [{"op": "wind", "speed": 5, "toward_deg": 0}, {"op": "rule", "rule": "water_penalty", "value": 2}, _law("bounce", "", {"v_up": "3"})]
 	var expected := {"none": 1, "rules": 2, "code": 3}
@@ -174,7 +190,7 @@ func _test_world_power_limits_its_changes() -> void:
 
 
 func _test_guard_covers_a_lost_world() -> void:
-	var m := GolfMatch.build(root, _config({"holes": 1}))
+	var m := GolfMatch.build(root, _config({"holes": 1, "quiet_rounds_allowed": 99}))
 	var calls := [1]  # hangs in round one, answers from round two
 	var flaky := WaiController.new()
 	var script := GolfScriptPolicy.world(m.runner)
@@ -190,7 +206,7 @@ func _test_guard_covers_a_lost_world() -> void:
 	_check(_events(m, "decision.timed_out").is_empty(), "no turn of the world went unanswered")
 	m.dispose()
 
-	m = GolfMatch.build(root, _config({"holes": 1}))
+	m = GolfMatch.build(root, _config({"holes": 1, "quiet_rounds_allowed": 99}))
 	calls = [0]
 	flaky = WaiController.new()
 	flaky.set_script(_flaky_script())

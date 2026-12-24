@@ -82,7 +82,7 @@ func apply(state: WaiWorldState, event: WaiEvent) -> void:
 			s.merge({
 				"golfers": p["golfers"], "world": p["world"], "holes": p["holes"], "rules": (p["rules"] as Dictionary).duplicate(),
 				"totals": (p["totals"] as Dictionary).duplicate(), "card": [], "laws": [], "hole": -1, "round": 0,
-				"phase": "world", "physics": GolfPhysics.NORMAL.duplicate(), "wind": [0.0, 0.0], "next_id": 1, "over": false,
+				"phase": "world", "physics": GolfPhysics.NORMAL.duplicate(), "wind": [0.0, 0.0], "next_id": 1, "over": false, "quiet_rounds": 0,
 			}, true)
 		"golf.hole_started":
 			s["hole"] = p["hole"]
@@ -99,6 +99,7 @@ func apply(state: WaiWorldState, event: WaiEvent) -> void:
 			s["balls"] = balls
 		"golf.world_acted":
 			s["phase"] = "swing"
+			s["quiet_rounds"] = 0 if int(p["changes"]) > 0 else int(s["quiet_rounds"]) + 1
 		"golf.changed":
 			_apply_change(s, p["change"])
 		"golf.law_broke":
@@ -152,7 +153,7 @@ func chart(state: WaiWorldState) -> Dictionary:
 	return _charts[key]
 
 
-func available_actions(actor_id: String, _state: WaiWorldState) -> Array[Dictionary]:
+func available_actions(actor_id: String, state: WaiWorldState) -> Array[Dictionary]:
 	if actor_id != world_id:
 		return [{
 			"name": "swing", "description": "Hit your ball.",
@@ -171,7 +172,12 @@ func available_actions(actor_id: String, _state: WaiWorldState) -> Array[Diction
 			"type": "object", "additionalProperties": false, "required": ["changes"],
 			"properties": {"changes": {"type": "array", "items": {"anyOf": _change_schemas()}}},
 		}}
-	return [shape, watch]
+	# A world that only ever watches is no fun: after its quiet rounds it must act.
+	var may_rest: bool = int(state.data["round"]) > 1 and int(state.data["quiet_rounds"]) < int(config.get("quiet_rounds_allowed", 1))
+	var offers: Array[Dictionary] = [shape]
+	if may_rest:
+		offers.append(watch)
+	return offers
 
 
 func _change_schemas() -> Array:

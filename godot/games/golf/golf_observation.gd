@@ -29,6 +29,7 @@ static func golfer(rules: GolfRules, id: String, state: WaiWorldState) -> Dictio
 		"wind_mps": {"helping": snappedf(wind.x, 0.1), "to_the_right": snappedf(wind.y, 0.1)},
 		"full_power_distance_m": rules.chart(state),
 		"on_the_way": ahead,
+		"score": _score_line(rules, id, state),
 		"your_strokes_this_hole": s["balls"][id]["strokes"],
 		"you_trail_by": rules.behind(state, id),
 		"others": _others(s, id, ground),
@@ -40,6 +41,18 @@ static func golfer(rules: GolfRules, id: String, state: WaiWorldState) -> Dictio
 		var slope := ground.slope(at.lerp(ground.cup, 0.5).x, at.lerp(ground.cup, 0.5).y).rotated(-line)
 		facts["slope_halfway"] = {"uphill_to_cup_percent": snappedf(slope.x * 100.0, 0.1), "uphill_to_right_percent": snappedf(slope.y * 100.0, 0.1)}
 	return {"parts": [{"type": "text", "text": _golfer_brief(rules, id)}, {"type": "facts", "facts": facts}]}
+
+
+## The arithmetic, spelled out: models misjudge who can still tie.
+static func _score_line(rules: GolfRules, id: String, state: WaiWorldState) -> String:
+	var s := state.data
+	var parts: Array[String] = ["If your next swing goes in, your total is %d." % (int(s["totals"][id]) + int(s["balls"][id]["strokes"]) + 1)]
+	for g: String in s["golfers"]:
+		if g != id:
+			var b: Dictionary = s["balls"][g]
+			parts.append("%s has %d%s." % [g, int(s["totals"][g]) + int(b["strokes"]), " and has finished this hole" if b["done"] else " and is still playing this hole"])
+	parts.append("%d more hole(s) after this one." % (int(s["holes"]) - int(s["hole"]) - 1))
+	return " ".join(parts)
 
 
 static func _golfer_brief(rules: GolfRules, id: String) -> String:
@@ -72,7 +85,7 @@ static func _others(s: Dictionary, id: String, ground: GolfCourse) -> Dictionary
 
 static func _standing(s: Dictionary, g: String, ground: GolfCourse) -> Dictionary:
 	var b: Dictionary = s["balls"][g]
-	var d := {"strokes_this_hole": b["strokes"], "total_before_this_hole": s["totals"][g], "in_the_cup": b["holed"], "finished_hole": b["done"]}
+	var d := {"strokes_this_hole": b["strokes"], "total_before_this_hole": s["totals"][g], "total_so_far": int(s["totals"][g]) + int(b["strokes"]), "in_the_cup": b["holed"], "finished_hole": b["done"]}
 	if not b["done"]:
 		d["to_cup_m"] = snappedf(Vector2(b["at"][0], b["at"][1]).distance_to(ground.cup), 0.1)
 		d["lie"] = ground.surface(b["at"][0], b["at"][1])
@@ -107,7 +120,7 @@ Golfers %s play %d holes on you; the fewest strokes in total wins. You act once 
 
 How to be a good World:
 - Play with them. React to what just happened and to what they say to you. Surprise them, set up drama, reward bravery, and give whoever is losing a way back.
-- Leave the hole playable: there must be a sensible route to the cup. Watching for a round is a fine move. One bold idea beats three small ones.
+- Leave the hole playable: there must be a sensible route to the cup. Change something in most rounds, starting with the first: the golfers came to play against a living course, not a still one. One bold idea beats three small ones, and vary your powers over the match.
 - With `say`, tell the golfers in one or two short sentences what you changed or what you hint at. Do not lie about rules.
 
 Positions are metres: `along` runs from the tee (0) towards the cup, `right` is to the right of that line.""" % [

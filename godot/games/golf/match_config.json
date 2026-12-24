@@ -16,6 +16,7 @@
     "holes": 3,
     "max_strokes": 10,
     "changes_per_turn": 3,
+    "quiet_rounds_allowed": 1,
     "max_laws": 4,
     "idle_check_s": 180,
     "aim_error_deg": 1.2,

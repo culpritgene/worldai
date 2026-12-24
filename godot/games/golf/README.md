@@ -33,6 +33,7 @@ The shared switches are described in `protocol/match_config.schema.json`. The on
 | `roles.world.power` | `none`: land and weather only. `rules`: also physics and rules. `code`: also laws |
 | `roles.world.sees_all` | `true`: the World reads Birdie's private notes |
 | `game.holes`, `max_strokes`, `changes_per_turn`, `max_laws` | Match length and how much the World may do |
+| `game.quiet_rounds_allowed` | How many rounds in a row the World may just watch. It always acts as a hole opens |
 | `game.aim_error_deg`, `power_error` | How shaky Birdie's hands are |
 | `game.idle_check_s` | How often to check an idle AI is still there |
 | `game.actors.<id>.persona` | Character, in your words |

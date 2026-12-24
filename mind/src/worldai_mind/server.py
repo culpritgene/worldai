@@ -61,6 +61,7 @@ class Session:
             t0 = time.monotonic()
             intent, usage = await mind.decide(req)
             usage.latency_ms = int((time.monotonic() - t0) * 1000)
+            log.info("%s decided in %.1f s, $%.4f", req.actor_id, usage.latency_ms / 1000, usage.cost_usd)
             self.ledger.charge(req.actor_id, usage)
             await self.send(p.Intent(decision_id=req.decision_id, intent=intent, usage=usage))
         except asyncio.CancelledError:
@@ -135,7 +136,7 @@ def main() -> None:
     token = os.environ.get("WAI_MIND_TOKEN") or secrets.token_urlsafe(24)
     if "WAI_MIND_TOKEN" not in os.environ:
         print(f"WAI_MIND_TOKEN={token}", flush=True)
-    logging.basicConfig(level=logging.INFO)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     asyncio.run(serve_forever("127.0.0.1", args.port, token))
 
 

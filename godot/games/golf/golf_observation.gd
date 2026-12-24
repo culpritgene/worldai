@@ -108,7 +108,7 @@ static func world(rules: GolfRules, state: WaiWorldState) -> Dictionary:
 		"fairway_centre_line": layout["fairway"], "fairway_half_width": layout["fairway_half_width"],
 		"course_along": [-GolfCourse.BACK, ground.length + GolfCourse.BEYOND], "course_right": [-GolfCourse.HALF_WIDTH, GolfCourse.HALF_WIDTH],
 		"features": layout["features"], "wind_along_right_mps": s["wind"], "physics": s["physics"],
-		"rules": s["rules"], "laws": s["laws"], "golfers": golfers, "full_power_distance_m": rules.chart(state),
+		"rules": s["rules"], "laws": s["laws"], "more_laws_allowed": int(rules.config["max_laws"]) - s["laws"].size(), "golfers": golfers, "full_power_distance_m": rules.chart(state),
 	}
 	return {"parts": [{"type": "text", "text": _world_brief(rules)}, {"type": "facts", "facts": facts}]}
 
@@ -140,6 +140,7 @@ Functions: %s. Operators: + - * / %% < > == != and or not, and `a if condition e
 Examples:
   {"op": "write_law", "name": "Trampoline sand", "tells_players": "Sand throws the ball back up.", "trigger": "bounce", "when": "surface == 'sand'", "set": {"v_up": "12"}}
   {"op": "write_law", "name": "Hungry cup", "tells_players": "Within 8 m, the cup pulls rolling balls in.", "trigger": "tick", "when": "dist < 8 and height < 0.2 and speed > 0.3", "set": {"v_along": "v_along + (cup_along - along) / dist * 0.08", "v_right": "v_right + (cup_right - right) / dist * 0.08"}}
-A law that fails while it runs is struck out.""" % ["\n".join(triggers), GolfRuleCode.INPUT_HELP, ", ".join(GolfCourse.SURFACES),
+tells_players must match the code exactly. bounce fires on every bounce (use bounces == 1 for the first), a distance condition holds on any surface unless you also test surface, and a rest law that puts the ball within cup_radius of the cup holes it.
+When more_laws_allowed is 0, repeal a law first, in the same turn. Anything refused is announced to the golfers. A law that fails while it runs is struck out.""" % ["\n".join(triggers), GolfRuleCode.INPUT_HELP, ", ".join(GolfCourse.SURFACES),
 			", ".join(GolfRuleCode.FLIGHT_OUTPUTS), ", ".join(GolfRuleCode.REST_OUTPUTS), ", ".join(GolfRuleCode.FUNCTIONS)]
 	return text

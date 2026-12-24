@@ -10,7 +10,8 @@ extends WaiRuleset
 ## The world changes the course through validated operations: land, weather,
 ## physics, rules as data and "laws", which are rules written as code
 ## (GolfRuleCode). Which of these it may use follows its role's power. A bad
-## operation is refused on its own with a reason; the rest still happen.
+## operation is refused on its own with a reason; the rest still happen. Refusals
+## are public, because the World may already have promised what was refused.
 
 const GOLFER := "golfer"
 const WORLD := "world"
@@ -267,7 +268,7 @@ func _resolve_world(intent: WaiIntent, state: WaiWorldState) -> Array[WaiEvent]:
 				change = (raw as Dictionary).duplicate(true)
 				why = _judge(change, draft)
 			if why != "":
-				events.append(WaiEvent.make("golf.change_refused", {"change": raw, "reason": why}, world_id, [world_id]))
+				events.append(WaiEvent.make("golf.change_refused", {"change": raw, "reason": why}, world_id))
 				continue
 			if change["op"] in ["raise", "paint", "place"]:
 				change["id"] = int(draft["next_id"])

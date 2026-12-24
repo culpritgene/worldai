@@ -45,7 +45,7 @@ The shared switches are described in `protocol/match_config.schema.json`. The on
 
 - `golf_rules.gd` holds the rules. `golf_physics.gd` flies the ball without a scene, so a flight is the same in the game, in tests and in the scripted golfer's rehearsals.
 - `golf_rule_code.gd` runs the World's laws. A law is a trigger, a condition and assignments, written as Godot expressions. Every name is checked against a whitelist first, so a law can do sums on the ball and nothing else. A law that fails in flight is struck out.
-- Guard rails: ponds and walls keep clear of resting balls and the cup, values are brought into range, and one bad change does not stop the others.
+- Guard rails: ponds and walls keep clear of resting balls and the cup, values are brought into range, and one bad change does not stop the others. Whatever is refused is announced, so the World cannot promise something that does not happen.
 - `golf_match.gd` wraps each AI in a `WaiGuardedController`, which notices when the AI is signed out, over its limit or stuck.
 - The match log is one JSON line per event (about 25 KB a hole). It rebuilds the match, and each AI's memory is made from it alone. Aiming and club changes never reach the log, only finished swings.
 - Swings are scripted: `swing` takes club, aim and power, and `GolfRules` adds hand error. A trained policy would replace that step.

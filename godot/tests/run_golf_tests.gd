@@ -97,6 +97,8 @@ func _test_laws_change_flight() -> void:
 	_check(curved["end"][1] > 5.0 and curved["laws_fired"] == ["L"], "a law bends the flight")
 	var moved := GolfPhysics.fly(_flat(), Vector2.ZERO, shot, _env([_law("rest", "", {"along": "along - 10", "penalty": "9"})]))
 	_check(absf(moved["end"][0] - (plain["end"][0] - 10.0)) < 0.1 and moved["penalty"] == 2, "a law moves the ball at rest, penalty is capped")
+	var home := GolfPhysics.fly(_flat(), Vector2.ZERO, shot, _env([_law("rest", "", {"along": "cup_along", "right": "cup_right"})]))
+	_check(home["outcome"] == "holed", "a law that rolls the ball into the cup holes it")
 	var broken := GolfPhysics.fly(_flat(), Vector2.ZERO, shot, _env([_law("tick", "", {"v_up": "1 / (height * 0)"})]))
 	_check(broken["laws_broken"] == ["L"] and broken["outcome"] == "rest", "a failing law is dropped and the flight goes on")
 	var putt := GolfPhysics.fly(_flat(), Vector2(194.0, 0.0), {"club": "putter", "aim_deg": 0.0, "power": 7.0 / GolfPhysics.club_chart(GolfPhysics.NORMAL)["putter"]["total"]}, _env())
@@ -159,7 +161,7 @@ func _test_world_changes_are_judged() -> void:
 	_check(made.size() == 6, "six good changes made: %s" % [made.map(func(c: Dictionary) -> String: return c["op"])])
 	_check(made[0]["height"] == 14.0, "height was brought into range")
 	_check(s["rules"]["cup_radius"] == 1.5 and s["physics"]["gravity"] == 0.25 and s["laws"].size() == 1, "rules, physics and laws took effect")
-	_check(_events(m, "golf.change_refused").all(func(e: WaiEvent) -> bool: return not e.is_visible_to("birdie")), "golfers do not see refused changes")
+	_check(_events(m, "golf.change_refused").all(func(e: WaiEvent) -> bool: return e.is_visible_to("birdie")), "golfers hear what was refused")
 	print("pass  the world's changes are judged one by one")
 	m.dispose()
 

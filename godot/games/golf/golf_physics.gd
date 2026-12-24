@@ -130,6 +130,8 @@ static func fly(course: GolfCourse, from: Vector2, shot: Dictionary, env: Dictio
 			end = law_end["end"]
 			track.append(_point(Vector3(end.x, course.height(end.x, end.y), end.y)))
 		penalty = law_end["penalty"]
+		if end.distance_to(course.cup) <= cup_r and not law_end["fired"].is_empty():
+			outcome = "holed"  # a law carried it home
 	return {
 		"end": [snappedf(end.x, 0.01), snappedf(end.y, 0.01)], "outcome": outcome,
 		"surface": course.surface(end.x, end.y), "penalty": penalty, "track": track,
@@ -197,6 +199,7 @@ static func _run_laws(laws: Dictionary, trigger: String, course: GolfCourse, pos
 
 static func _rest_laws(laws: Dictionary, course: GolfCourse, end: Vector2, t: float, env: Dictionary, state: Dictionary) -> Dictionary:
 	var penalty := 0
+	var fired: Array = []
 	for code: GolfRuleCode in laws.get("rest", []):
 		var h := course.height(end.x, end.y)
 		var out: Variant = code.run(_inputs(course, Vector3(end.x, h, end.y), Vector3.ZERO, t, env, state))
@@ -206,11 +209,12 @@ static func _rest_laws(laws: Dictionary, course: GolfCourse, end: Vector2, t: fl
 		if (out as Dictionary).is_empty():
 			continue
 		state["fired"][code.law["name"]] = true
+		fired.append(code.law["name"])
 		penalty += clampi(roundi(out.get("penalty", 0.0)), -1, 2)
 		var to := Vector2(out.get("along", end.x), out.get("right", end.y))
 		if course.inside(to.x, to.y) and course.surface(to.x, to.y) != "water":
 			end = to
-	return {"end": end, "penalty": clampi(penalty, -1, 3)}
+	return {"end": end, "penalty": clampi(penalty, -1, 3), "fired": fired}
 
 
 ## Trees, rocks, walls and bumpers. Returns the new velocity; never moves the ball.

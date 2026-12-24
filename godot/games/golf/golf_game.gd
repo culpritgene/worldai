@@ -146,6 +146,12 @@ func _play_back() -> void:
 				await _show_hole()
 			"golf.changed":
 				await _show_change(p["change"])
+			"golf.change_refused":
+				var c: Variant = p["change"]
+				var what := str(c.get("name", c.get("op", "a change"))) if typeof(c) == TYPE_DICTIONARY else "a change"
+				_hud.line("Did not happen: “%s” (%s)." % [what, p["reason"]])
+				_hud.announce("“%s” did not happen: %s." % [what, p["reason"]], 5.0)
+				await _pause(2.5)
 			"golf.world_acted":
 				_refresh()
 			"actor.said":
@@ -205,8 +211,10 @@ func _show_change(c: Dictionary) -> void:
 		_view.look(at + Vector3(away * 0.35, away * 0.7, away), at, 3.5)
 		await _pause(1.9)
 	elif c["op"] == "write_law":
-		_hud.announce("New law: %s\n%s" % [c["name"], c["tells_players"]], 5.0)
-		await _pause(3.0)
+		await _pause(2.5)
+	elif c["op"] == "rule" and c["rule"] == "cup_radius":
+		_look_at_cup(9.0)
+		await _pause(1.9)
 	else:
 		await _pause(0.6)
 	await _capture("world_%s" % c["op"])
@@ -221,8 +229,8 @@ func _describe(c: Dictionary) -> String:
 		"move_cup": return "the cup has moved"
 		"wind": return "wind now %.0f m/s" % c["speed"]
 		"physics": return "%s is now %.2f of normal" % [str(c["what"]).replace("_", " "), c["value"]]
-		"rule": return "%s is now %s" % [str(c["rule"]).replace("_", " "), c["value"]]
-		"write_law": return "law “%s”: %s" % [c["name"], c["tells_players"]]
+		"rule": return "%s is now %s%s" % [str(c["rule"]).replace("_", " "), c["value"], _unit(c["rule"])]
+		"write_law": return "new law “%s”, see top right" % c["name"]
 		"repeal_law": return "the law “%s” is repealed" % c["name"]
 	return str(c["op"])
 
@@ -262,7 +270,17 @@ func _shot_line(e: WaiEvent) -> String:
 	return "%s: %s %.0f m, %s%s" % [_name(e.actor), p["club"], p["distance"], end, law]
 
 
+static func _unit(rule: String) -> String:
+	return " m" if rule == "cup_radius" else " strokes"
+
+
+func _look_at_cup(away: float) -> void:
+	var cup := _view.spot([_course().cup.x, _course().cup.y])
+	_view.look(cup + Vector3(away * 0.4, away * 0.6, away), cup + Vector3(0, 1.0, 0), 3.0)
+
+
 func _show_card(p: Dictionary) -> void:
+	_look_at_cup(14.0)
 	var parts: Array[String] = []
 	for g: String in p["strokes"]:
 		parts.append("%s %d" % [_name(g), p["strokes"][g]])
@@ -360,7 +378,7 @@ func _look_from_ball(cut: bool) -> void:
 	var dir := Vector2.from_angle(_heading())
 	var from := Vector2(_ball()[0], _ball()[1]) - dir * back
 	var h := _course().height(_ball()[0], _ball()[1])
-	var target := Vector2(_ball()[0], _ball()[1]) + dir * back * 1.2
+	var target := Vector2(_ball()[0], _ball()[1]) + dir * back
 	_view.look(GolfCourse.to_3d(from.x, h + back * 0.45, from.y), GolfCourse.to_3d(target.x, h + 0.2, target.y), 6.0, cut)
 
 
@@ -461,8 +479,11 @@ func _update_text() -> void:
 	var s := _shown.data
 	var lie := _course().surface(_ball()[0], _ball()[1])
 	var up := _course().height(_course().cup.x, _course().cup.y) - _course().height(_ball()[0], _ball()[1])
-	_hud.hole.text = "Hole %d of %d    par %d    round %d\n%.1f m to the cup, %.1f m %s\nLie: %s%s" % [
-		s["hole"] + 1, s["holes"], s["layout"]["par"], s["round"], _to_cup(), absf(up), "up" if up >= 0 else "down", lie, _slope_text()]
+	var where_text := "%.1f m to the cup, %.1f m %s\nLie: %s%s" % [_to_cup(), absf(up), "up" if up >= 0 else "down", lie, _slope_text()]
+	if s["balls"][_me]["done"]:
+		where_text = "You are done with this hole."
+	_hud.hole.text = "Hole %d of %d    par %d    round %d\n%s" % [
+		s["hole"] + 1, s["holes"], s["layout"]["par"], s["round"], where_text]
 	var rows: Array[String] = []
 	for g: String in s["golfers"]:
 		var b: Dictionary = s["balls"][g]
@@ -478,7 +499,7 @@ func _update_text() -> void:
 			notes.append("%s × %.2f" % [k.replace("_", " ").capitalize(), s["physics"][k]])
 	for k: String in s["rules"]:
 		if float(s["rules"][k]) != float(GolfRules.TUNABLES[k][2]):
-			notes.append("%s: %s" % [k.replace("_", " ").capitalize(), s["rules"][k]])
+			notes.append("%s: %s%s" % [k.replace("_", " ").capitalize(), s["rules"][k], _unit(k)])
 	for l: Dictionary in s["laws"]:
 		notes.append("Law “%s”: %s" % [l["name"], l["tells_players"]])
 	_hud.laws.text = "\n".join(notes) if not notes.is_empty() else "Normal golf rules. For now."

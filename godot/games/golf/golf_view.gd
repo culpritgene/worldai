@@ -12,6 +12,7 @@ var second_view := SubViewport.new()
 var _second_camera := Camera3D.new()
 var _hole_node: Node3D
 var _balls: Dictionary = {}   # golfer -> MeshInstance3D
+var _resting: Dictionary = {}  # golfer -> point on or above the ground
 var _trails: Dictionary = {}  # golfer -> MeshInstance3D
 var _aim := MeshInstance3D.new()
 var _flag: Node3D
@@ -31,7 +32,8 @@ func _ready() -> void:
 	sky.ground_horizon_color = Color(0.60, 0.70, 0.66)
 	sky.ground_bottom_color = Color(0.20, 0.32, 0.20)
 	e.sky.sky_material = sky
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color(0.80, 0.82, 0.76)
 	e.ambient_light_energy = 0.55
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	e.fog_enabled = true
@@ -62,8 +64,9 @@ func _process(delta: float) -> void:
 	camera.global_transform = camera.global_transform.interpolate_with(_want, 1.0 - exp(-_speed * delta))
 	for g: String in _balls:
 		var b: MeshInstance3D = _balls[g]
-		var size := maxf(0.12, camera.global_position.distance_to(b.global_position) * BALL_SCALE * 0.5)
+		var size := maxf(0.06, camera.global_position.distance_to(b.global_position) * BALL_SCALE * 0.25)
 		b.scale = Vector3.ONE * size
+		b.position = _resting[g] + Vector3(0, size, 0)
 
 
 func look(from: Vector3, at: Vector3, speed: float = 4.0, cut: bool = false) -> void:
@@ -100,7 +103,7 @@ func show_course(p_course: GolfCourse, cup_radius: float) -> void:
 func place_ball(golfer: String, index: int, at: Array, shown: bool) -> void:
 	if not _balls.has(golfer):
 		var b := MeshInstance3D.new()
-		b.mesh = SphereMesh.new()
+		b.mesh = _sphere(1.0)
 		b.material_override = StandardMaterial3D.new()
 		(b.material_override as StandardMaterial3D).albedo_color = COLOURS[index % COLOURS.size()]
 		(b.material_override as StandardMaterial3D).emission_enabled = true
@@ -111,7 +114,7 @@ func place_ball(golfer: String, index: int, at: Array, shown: bool) -> void:
 		t.material_override = _flat_material(Color(COLOURS[index % COLOURS.size()], 0.8))
 		add_child(t)
 		_trails[golfer] = t
-	(_balls[golfer] as Node3D).position = spot(at) + Vector3(0, 0.12, 0)
+	_resting[golfer] = spot(at)
 	(_balls[golfer] as Node3D).visible = shown
 
 
@@ -132,7 +135,7 @@ func play_shots(tracks: Dictionary, mine: String, other: String, pace: float = 1
 			var track: Array = tracks[g]
 			var p := _at(track, t)
 			(_balls[g] as Node3D).visible = true
-			(_balls[g] as Node3D).position = p + Vector3(0, 0.12, 0)
+			_resting[g] = p
 			_draw_trail(g, track, t)
 		_follow(tracks[lead], t)
 		if second_view.render_target_update_mode == SubViewport.UPDATE_ALWAYS:
@@ -320,7 +323,7 @@ func _cylinder(top: float, bottom: float, height: float) -> CylinderMesh:
 	c.top_radius = top
 	c.bottom_radius = bottom
 	c.height = height
-	c.radial_segments = 20
+	c.radial_segments = 40
 	return c
 
 

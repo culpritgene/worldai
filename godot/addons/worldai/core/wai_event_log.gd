@@ -6,7 +6,12 @@ extends RefCounted
 
 signal committed(event: WaiEvent)
 
+## Bookkeeping events dropped from the file when detail is "acted": requests
+## that nobody acted on. They never change state, so replay is unaffected.
+const UNACTED_TYPES := ["decision.requested", "decision.timed_out"]
+
 var events: Array[WaiEvent] = []
+var detail: String = "full"
 var path: String = ""
 var _file: FileAccess
 var _start_ms: int = Time.get_ticks_msec()
@@ -31,7 +36,7 @@ func append(event: WaiEvent, tick: int) -> WaiEvent:
 	event.tick = tick
 	event.wall_ms = Time.get_ticks_msec() - _start_ms
 	events.append(event)
-	if _file:
+	if _file and not (detail == "acted" and event.type in UNACTED_TYPES):
 		_file.store_line(JSON.stringify(event.to_dict()))
 	committed.emit(event)
 	return event

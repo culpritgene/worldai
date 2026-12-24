@@ -16,6 +16,11 @@ var _ws := WebSocketPeer.new()
 var _pending: Dictionary = {}  # decision_id -> WaiDecisionRequest
 var _outbox: Array[String] = []
 var _was_open := false
+## Heartbeat: a ping every heartbeat_ms; unreachable after miss_limit missed pongs.
+var heartbeat_ms: int = 1000
+var miss_limit: int = 3
+var _last_ping_ms := 0
+var _last_pong_ms := -1
 
 
 func connect_to_service(p_url: String, p_token: String, p_match_id: String) -> Error:
@@ -39,6 +44,12 @@ func cancel(decision_id: String) -> void:
 	_send({"type": "cancel", "decision_id": decision_id})
 
 
+func is_reachable() -> bool:
+	if not is_ready:
+		return false
+	return Time.get_ticks_msec() - _last_pong_ms <= heartbeat_ms * miss_limit
+
+
 func _send(msg: Dictionary) -> void:
 	var text := JSON.stringify(msg)
 	if is_ready:
@@ -54,6 +65,10 @@ func _process(_delta: float) -> void:
 		if not _was_open:
 			_was_open = true
 			_ws.send_text(JSON.stringify({"type": "hello", "version": VERSION, "token": token, "match_id": match_id}))
+		var now := Time.get_ticks_msec()
+		if is_ready and now - _last_ping_ms >= heartbeat_ms:
+			_last_ping_ms = now
+			_ws.send_text(JSON.stringify({"type": "ping", "t": now}))
 		while _ws.get_available_packet_count() > 0:
 			_handle(_ws.get_packet().get_string_from_utf8())
 	elif st == WebSocketPeer.STATE_CLOSED and _was_open:
@@ -70,10 +85,13 @@ func _handle(text: String) -> void:
 	match msg.get("type", ""):
 		"hello_ok":
 			is_ready = true
+			_last_pong_ms = Time.get_ticks_msec()
 			for t in _outbox:
 				_ws.send_text(t)
 			_outbox.clear()
 			connected.emit()
+		"pong":
+			_last_pong_ms = Time.get_ticks_msec()
 		"intent":
 			var req: WaiDecisionRequest = _pending.get(msg.get("decision_id", ""))
 			if req:

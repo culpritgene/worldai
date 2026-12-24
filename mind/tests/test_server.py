@@ -75,3 +75,13 @@ def test_sample_args_respects_enums_and_ranges():
     import random
     args = sample_args({"type": "object", "required": ["c", "n"], "properties": {"c": {"enum": ["x"]}, "n": {"type": "integer", "minimum": 3, "maximum": 3}}}, random.Random(0))
     assert args == {"c": "x", "n": 3}
+
+
+def test_ping_gets_pong():
+    async def go(ws):
+        await ws.send(json.dumps({"type": "hello", "version": 1, "token": TOKEN, "match_id": "m"}))
+        await ws.recv()
+        await ws.send(json.dumps({"type": "ping", "t": 42}))
+        return p.parse(await ws.recv())
+
+    assert run(_with_server(go)) == p.Pong(t=42)

@@ -1,0 +1,28 @@
+{
+  "seed": 1,
+  "time": {
+    "mode": "lockstep"
+  },
+  "log": {
+    "detail": "full"
+  },
+  "reachability": {
+    "heartbeat_ms": 1000,
+    "miss_limit": 3,
+    "on_unreachable": "fallback"
+  },
+  "roles": {
+    "voter": {
+      "actions": [
+        "vote"
+      ],
+      "power": "none",
+      "sees_all": false
+    },
+    "referee": {
+      "actions": [],
+      "power": "rules",
+      "sees_all": true
+    }
+  }
+}

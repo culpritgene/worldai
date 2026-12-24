@@ -17,12 +17,14 @@ class ActionSpec(_Msg):
     name: str
     description: str
     args: dict[str, Any]
+    power: Literal["none", "rules", "code"] | None = None
 
 
 class IntentBody(_Msg):
     action: str
     args: dict[str, Any]
     speech: str | None = None
+    note: str | None = None
 
 
 class Budget(_Msg):
@@ -85,8 +87,18 @@ class Error(_Msg):
     decision_id: str | None = None
 
 
+class Ping(_Msg):
+    type: Literal["ping"] = "ping"
+    t: int
+
+
+class Pong(_Msg):
+    type: Literal["pong"] = "pong"
+    t: int
+
+
 Message = Annotated[
-    Union[Hello, HelloOk, Decide, Intent, Perceive, Cancel, Error],
+    Union[Hello, HelloOk, Decide, Intent, Perceive, Cancel, Error, Ping, Pong],
     Field(discriminator="type"),
 ]
 _adapter: TypeAdapter[Message] = TypeAdapter(Message)

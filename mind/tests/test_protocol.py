@@ -44,3 +44,16 @@ def test_schema_rejects_unknown_fields():
 def test_decide_requires_an_action():
     with pytest.raises(Exception):
         p.parse(json.dumps({"type": "decide", "decision_id": "d", "actor_id": "a", "mind": "m", "observation": {}, "actions": [], "deadline_ms": 0}))
+
+
+def test_ping_pong_and_note_and_power():
+    for m in [p.Ping(t=5), p.Pong(t=5), p.Intent(decision_id="d", intent=p.IntentBody(action="vote", args={}, note="x")),
+              p.Decide(decision_id="d", actor_id="a", mind="m", observation={}, deadline_ms=0,
+                       actions=[p.ActionSpec(name="tweak", description="t", args={}, power="rules")])]:
+        AP.validate(json.loads(p.dump(m)))
+
+
+def test_example_match_config_matches_schema():
+    schema = json.loads((PROTO / "match_config.schema.json").read_text())
+    cfg = json.loads((PROTO.parent / "godot" / "games" / "color_vote" / "match_config.json").read_text())
+    jsonschema.Draft202012Validator(schema).validate(cfg)

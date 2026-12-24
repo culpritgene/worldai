@@ -6,6 +6,9 @@ extends RefCounted
 var action: String = ""
 var args: Dictionary = {}
 var speech: String = ""
+## Private note the mind wants to remember. Committed as a mind.note event that
+## only this actor perceives, so its memory can be rebuilt from the log.
+var note: String = ""
 
 
 static func make(p_action: String, p_args: Dictionary = {}, p_speech: String = "") -> WaiIntent:
@@ -20,8 +23,12 @@ func to_dict() -> Dictionary:
 	var d := {"action": action, "args": args}
 	if speech != "":
 		d["speech"] = speech
+	if note != "":
+		d["note"] = note
 	return d
 
 
 static func from_dict(d: Dictionary) -> WaiIntent:
-	return make(str(d.get("action", "")), d.get("args", {}), str(d.get("speech", "")))
+	var i := make(str(d.get("action", "")), d.get("args", {}), str(d.get("speech", "")))
+	i.note = str(d.get("note", ""))
+	return i

@@ -82,7 +82,9 @@ async def handler(ws: ServerConnection, token: str, ledger_factory=Ledger) -> No
             except Exception as exc:
                 await session.send(p.Error(message=f"bad message: {exc}"))
                 continue
-            if isinstance(msg, p.Decide):
+            if isinstance(msg, p.Ping):
+                await session.send(p.Pong(t=msg.t))
+            elif isinstance(msg, p.Decide):
                 session.tasks[msg.decision_id] = asyncio.create_task(session.handle_decide(msg))
             elif isinstance(msg, p.Perceive):
                 if msg.actor_id in session.minds:

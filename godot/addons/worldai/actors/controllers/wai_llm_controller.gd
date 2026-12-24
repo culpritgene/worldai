@@ -19,6 +19,10 @@ func decide(request: WaiDecisionRequest) -> void:
 	client.request_decision(request, mind)
 
 
+func is_reachable() -> bool:
+	return client != null and client.is_reachable()
+
+
 func on_perceive(event: WaiEvent) -> void:
 	if actor:
 		client.send_perceive(actor.actor_id, event)

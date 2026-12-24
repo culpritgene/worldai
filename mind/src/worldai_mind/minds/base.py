@@ -18,7 +18,18 @@ class Mind(ABC):
         self.memory: list[dict[str, Any]] = []
 
     def perceive(self, events: list[dict[str, Any]]) -> None:
+        """The only way memory grows. Anything else a mind wants to keep must go
+        back to the game as an intent's `note`, so it lands in the log and
+        memory.rebuild() can reproduce it."""
         self.memory.extend(events)
+
+    @classmethod
+    def restore(cls, actor_id: str, log_events: list[dict[str, Any]], sees_all: bool = False) -> "Mind":
+        from ..memory import rebuild
+
+        mind = cls(actor_id)
+        mind.perceive(rebuild(log_events, actor_id, sees_all))
+        return mind
 
     @abstractmethod
     async def decide(self, request: Decide) -> tuple[IntentBody, Usage]: ...

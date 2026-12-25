@@ -85,6 +85,12 @@ func default_wake_s() -> float:
 	return 10.0
 
 
+## Real-time: may this actor be asked again just because it wants to be
+## (wake_after_ms)? A game can cap how much an actor does with nobody around.
+func may_go_on(_actor_id: String) -> bool:
+	return true
+
+
 ## Real-time: true when the action needs the actor's body, so the mind may not
 ## use it while a behaviour holds the body (the behaviour itself may).
 func holds_body(_action: String) -> bool:

@@ -75,7 +75,7 @@ def test_decide_calls_the_model_and_charges_usage():
     assert "thinking" not in sent and "temperature" not in sent
     assert mind.journal == ['- go_to {"target": "key"}']
     asyncio.run(mind.decide(request()))
-    assert '- go_to {"target": "key"}' in client.calls[1]["messages"][0]["content"]
+    assert '- go_to {"target": "key"}' in client.calls[1]["messages"][0]["content"][-1]["text"]
 
 
 def test_no_tool_call_falls_back_to_wait():

@@ -203,7 +203,7 @@ func _service_decisions() -> void:
 ## (a rejection, a behaviour that ends at once) can still pull it earlier.
 func _answer(req: WaiDecisionRequest) -> void:
 	var intent := req.intent
-	_wake_at[req.actor_id] = sim_time + (intent.wake_after_ms / 1000.0 if intent.wake_after_ms > 0 else ruleset.default_wake_s())
+	_wake_at[req.actor_id] = sim_time + (intent.wake_after_ms / 1000.0 if intent.wake_after_ms > 0 and ruleset.may_go_on(req.actor_id) else ruleset.default_wake_s())
 	var reason := _check(req, intent)
 	if reason != "":
 		commit(WaiEvent.make("intent.rejected", {"decision_id": req.decision_id, "intent": intent.to_dict(), "reason": reason}, req.actor_id, [req.actor_id]))
@@ -249,10 +249,25 @@ func _ask(actor: WaiActor, deadline_ms: int) -> WaiDecisionRequest:
 	actor.decisions_made += 1
 	var unreachable := actor.controller != null and not actor.controller.is_reachable()
 	if actor.controller and not over_budget and not (unreachable and not pause_when_unreachable):
-		actor.controller.decide(req)
+		_hand_over(actor, req)
 	else:
 		req.close()
 	return req
+
+
+## Give the request to the mind, with a picture if this actor has eyes.
+func _hand_over(actor: WaiActor, req: WaiDecisionRequest) -> void:
+	if actor.eyes and actor.controller.takes_pictures():
+		var file := req.decision_id + ".jpg"
+		var picture := await actor.eyes.see(file)
+		if req.closed:
+			return
+		if not picture.is_empty():
+			if not req.observation.has("parts"):
+				req.observation = {"parts": [{"type": "facts", "facts": req.observation}]}
+			req.observation["parts"].append(picture)
+			commit(WaiEvent.make("actor.saw", {"decision_id": req.decision_id, "picture": file, "caption": picture["caption"]}, actor.actor_id, [actor.actor_id]))
+	actor.controller.decide(req)
 
 
 ## Ask every actor in the step, wait, then validate. Returns actor_id -> WaiIntent.

@@ -41,6 +41,10 @@ func cancel(decision_id: String) -> void:
 	client.cancel(decision_id)
 
 
+func takes_pictures() -> bool:
+	return true
+
+
 func kind() -> String:
 	return "llm"
 

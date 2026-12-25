@@ -18,15 +18,57 @@ static func golfer(rules: GolfRules, id: String, state: WaiWorldState) -> Dictio
 		"score": _score_line(rules, id, state),
 		"company": _company(rules, id, state),
 	}
+	if rules.bodies:
+		facts["places"] = _places(rules, id, state, ground)
 	if s["phase"] == "break":
-		facts["now"] = "Between holes. Everyone is walking to the next tee."
+		facts["now"] = "Between holes. The tee is the next hole's. Get there when you like; the hole starts without waiting."
 	elif s["balls"][id]["done"]:
-		facts["now"] = "You are done with this hole and may watch the others finish."
+		facts["now"] = "You are done with this hole. You are free until the next one; keep out of the line of whoever still putts."
 	else:
 		facts.merge(_shot_facts(rules, id, state, ground))
 		if rules.has_plan.call(id):
-			facts["now"] = "Your shot is chosen and your body is on it. Do not start play_shot again unless you want a different shot; talk, gesture or keep_quiet instead."
+			facts["now"] = "Your shot is chosen and your body is on it. Starting any behaviour now would replace it; talk, gesture or keep_quiet do not."
 	return {"parts": [{"type": "text", "text": _golfer_brief(rules, id)}, {"type": "facts", "facts": facts}]}
+
+
+## Which way a golfer looks, on the map: where it chose to look, else to the cup
+## while it has a ball to play, else the way it faces. Its picture is taken so.
+static func view_heading(rules: GolfRules, id: String, state: WaiWorldState) -> float:
+	var body: GolfBody = (rules.bodies as GolfPlaces).bodies[id]
+	if is_nan(body.look) and rules.owes_shot(state, id):
+		var to_cup := rules.course(state).cup - body.at()
+		if to_cup.length() > 1.0:
+			return to_cup.angle()
+	return GolfCourse.to_map(body.gaze()).angle()
+
+
+static func view_caption(rules: GolfRules, id: String, state: WaiWorldState) -> String:
+	var body: GolfBody = (rules.bodies as GolfPlaces).bodies[id]
+	var towards := "the way you chose to look" if not is_nan(body.look) else ("the cup" if rules.owes_shot(state, id) else "the way you face")
+	return "The camera floats just behind your own character, who stands a little left of the middle, towards %s. The picture is 90 degrees wide, so bearing_deg 0 is its middle and 45 its right edge. Trust the numbers for distances and the picture for what is in the way." % towards
+
+
+## Everything with a name, as map points and as seen from where the golfer stands.
+static func _places(rules: GolfRules, id: String, state: WaiWorldState, ground: GolfCourse) -> Dictionary:
+	var where := rules.bodies as GolfPlaces
+	var me := (where.bodies[id] as GolfBody).at()
+	var heading := view_heading(rules, id, state)
+	var spots := {"tee": ground.tee, "cup": ground.cup}
+	for g: String in state.data["golfers"]:
+		if g != id:
+			spots[g] = (where.bodies[g] as GolfBody).at()
+		if rules.owes_shot(state, g):
+			spots[g + "_ball"] = GolfRules.ball_at(state, g)
+	var out := {"you": _point(me)}
+	for k: String in spots:
+		var way: Vector2 = spots[k] - me
+		out[k] = _point(spots[k]).merged({"away_m": snappedf(way.length(), 0.1), "bearing_deg": roundi(rad_to_deg(wrapf(way.angle() - heading, -PI, PI)))})
+	return out
+
+
+static func _point(p: Vector2) -> Dictionary:
+	var v := GolfCourse.to_3d(p.x, 0, p.y)
+	return {"x": snappedf(v.x, 0.1), "z": snappedf(v.z, 0.1)}
 
 
 static func _shot_facts(rules: GolfRules, id: String, state: WaiWorldState, ground: GolfCourse) -> Dictionary:
@@ -36,10 +78,12 @@ static func _shot_facts(rules: GolfRules, id: String, state: WaiWorldState, grou
 	var line := to_cup.angle()
 	var ahead: Array = []
 	for f: Dictionary in s["layout"]["features"]:
-		var d := (Vector2(f["along"], f["right"]) - at).rotated(-line)
+		var p := Vector2(f["along"], f["right"])
+		var d := (p - at).rotated(-line)
 		if d.x < -10.0 or d.x > to_cup.length() + 25.0 or absf(d.y) > (12.0 if f.get("object") == "tree" else 28.0):
 			continue
 		var o := {"what": f.get("surface", f.get("object", "hill")), "forward_m": snappedf(d.x, 0.1), "right_m": snappedf(d.y, 0.1)}
+		o.merge(_point(p))
 		for k: String in ["radius", "size", "height"]:
 			if f.has(k):
 				o[k + "_m"] = f[k]
@@ -47,19 +91,17 @@ static func _shot_facts(rules: GolfRules, id: String, state: WaiWorldState, grou
 	ahead.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["forward_m"] < b["forward_m"])
 	var wind := Vector2(s["wind"][0], s["wind"][1]).rotated(-line)
 	var lie := ground.surface(at.x, at.y)
+	var turn := rules.turn(state)
 	var facts := {
-		"now": "You have a shot to play." if rules.turn(state) == id else "You have a shot to play, after %s." % (rules.turn(state) if rules.turn(state) != "" else "the ball in the air stops"),
+		"now": "It is your turn to play." if turn == id else "You have a shot to play, after %s." % (turn if turn != "" else "the ball in the air stops"),
 		"par": ground.hole["par"], "strokes_so_far_on_this_hole": s["balls"][id]["strokes"], "if_this_shot_goes_in_you_score": _score_name(int(s["balls"][id]["strokes"]) + 1 - int(ground.hole["par"])), "to_cup_m": snappedf(to_cup.length(), 0.1),
-		"cup_is_higher_by_m": snappedf(ground.height(ground.cup.x, ground.cup.y) - ground.height(at.x, at.y), 0.1),
 		"lie": lie, "lie_allows_power": GolfCourse.SURFACE[lie]["power"],
 		"wind_mps": {"helping": snappedf(wind.x, 0.1), "to_the_right": snappedf(wind.y, 0.1)},
 		"full_power_distance_m": rules.chart(state),
 		"on_the_way": ahead,
+		"ground_to_cup": _profile(ground, at),
+		"slope_percent": {"at_ball": _slope(ground, at, line), "halfway": _slope(ground, at.lerp(ground.cup, 0.5), line), "at_cup": _slope(ground, ground.cup, line)},
 	}
-	if lie == "green" or to_cup.length() < 25.0:
-		var mid := at.lerp(ground.cup, 0.5)
-		var slope := ground.slope(mid.x, mid.y).rotated(-line)
-		facts["slope_halfway"] = {"uphill_to_cup_percent": snappedf(slope.x * 100.0, 0.1), "uphill_to_right_percent": snappedf(slope.y * 100.0, 0.1)}
 	if s["rules"] != GolfRules.normal_rules():
 		facts["rules_this_hole"] = s["rules"]
 	if s["physics"] != GolfPhysics.NORMAL:
@@ -67,6 +109,28 @@ static func _shot_facts(rules: GolfRules, id: String, state: WaiWorldState, grou
 	if not s["laws"].is_empty():
 		facts["laws_this_hole"] = s["laws"].map(func(l: Dictionary) -> Dictionary: return {"name": l["name"], "effect": l["tells_players"]})
 	return facts
+
+
+## The shape of the land from the ball to a little past the cup: [forward_m, height_m]
+## with the ball's height as 0.
+static func _profile(ground: GolfCourse, at: Vector2) -> Array:
+	var to_cup := ground.cup - at
+	var length := to_cup.length()
+	if length < 1.0:
+		return []
+	var base := ground.height(at.x, at.y)
+	var out: Array = []
+	var steps := clampi(int(length / 4.0), 2, 10)
+	for i in range(1, steps + 2):  # one step past the cup
+		var d := length * i / steps
+		var p := at + to_cup / length * d
+		out.append([snappedf(d, 0.1), snappedf(ground.height(p.x, p.y) - base, 0.1)])
+	return out
+
+
+static func _slope(ground: GolfCourse, p: Vector2, line: float) -> Dictionary:
+	var slope := ground.slope(p.x, p.y).rotated(-line) * 100.0
+	return {"uphill_to_cup": snappedf(slope.x, 0.1), "uphill_to_right": snappedf(slope.y, 0.1)}
 
 
 static func _score_name(over: int) -> String:
@@ -104,23 +168,29 @@ static func _score_line(rules: GolfRules, id: String, state: WaiWorldState) -> S
 static func _golfer_brief(rules: GolfRules, id: String) -> String:
 	return """%s
 
-You are "%s", a golfer on foot, playing %d holes on one course. The fewest strokes in total wins. Whoever is further from the cup plays first. You walk together with %s, who can hear you, see your gestures and talk to you.
+You are "%s", a golfer on foot, playing %d holes on one course. The fewest strokes in total wins. Whoever is further from the cup plays first. You walk together with %s, who can hear you, see all you do and talk to you.
 
-You are asked what to do when something happens. If you have a shot to play and your body is doing nothing, start play_shot. While play_shot runs you can still talk or gesture.
+You are asked what to do when something happens, when what you started is finished, and after check_back_in_s if you set it. Your body is yours: walk anywhere, look around, jump, swing a club in any direction, at any time. Behaviours (go_to, look, jump, swing, play_shot, do_steps) run in your body; starting one replaces the one that runs. The rest (talk, gesture, concede, keep_quiet) happens at once and leaves the body alone.
+- Only a swing at your own ball, standing by it on your turn, is a stroke. Any other swing touches nothing.
+- To play, use play_shot, or do it step by step: go_to %s_ball, look at the cup, then swing with target "cup". On your turn others wait for you, so do not dawdle.
+- Between shots do what you feel like, or simply keep_quiet. You need not fill the time.
+- x and z are metres on the map. Entities in `places` can be named as target.
 
 Company matters as much as score:
-- When the other golfer speaks to you or gestures, answer them: short, in character, about what they said. If you owe a shot at that moment, answer in `say` along with play_shot.
+- When the other golfer speaks to you, gestures or fools about, answer in words or in deeds: short, in character, about what they said or did. If it is your turn, answer in `say` along with your shot.
 - Otherwise speak rarely. Silence during a round of golf is natural. Never comment on every shot. 15 words at most.
 - You are "%s"; everything marked so is what you did or said yourself. Never address or praise yourself by name. The other golfer is a person. Say "you" to them, not their id. The third party, "%s", is the course itself.
 - You can concede a putt that cannot matter or is very short, and they can do the same for you.
 
-How to choose a swing:
-- aim_deg 0 is straight at the cup; positive is right. Something `forward_m` ahead and `right_m` to the side sits at angle atan(right/forward).
+How to choose a stroke:
+- Aim: play_shot counts aim_deg from the line to the cup, swing from its target; positive is right. Something `forward_m` ahead and `right_m` to the side sits at angle atan(right/forward).
 - full_power_distance_m gives carry (in the air) and total (with roll) on flat fairway in still air. Distance is about proportional to power: total 100 at power 1 means 50 at power 0.5. Multiply by lie_allows_power for a poor lie. Wind helps or hurts, mostly the longer clubs.
-- The putter rolls. On a green its total is exact on flat ground; add about 13%% of extra distance for each 1%% of uphill slope, and take off as much for downhill. From more than 5 m, aim to finish just past the cup. A ball faster than %d m/s jumps over the cup.
+- ground_to_cup lists [forward_m, height_m] from your ball. Add about 1 m of distance for each metre the target lies higher, and take off as much when it is lower.
+- A ball that stops on a slope steeper than about 40%% in rough, 20%% on fairway or 7%% on a green rolls back down. A shot whose came_back_m is above 0 did that or bounced back: do not repeat it, land past the slope or play around it.
+- The putter rolls. On a green its total is exact on flat ground; add about 13%% of extra distance for each 1%% of uphill slope, and take off as much for downhill. For each 1%% that the ground rises to the right, aim about 3 degrees further right, and to the left likewise. From more than 5 m, aim to finish just past the cup. A ball faster than %d m/s jumps over the cup.
 - Water or leaving the course costs a penalty and you play again from the same spot. %d strokes is the most a hole can cost.""" % [
 		rules.personas.get(id, "You are a golfer."), id, int(rules.config["holes"]),
-		" and ".join(Array(rules.golfers).filter(func(g: String) -> bool: return g != id)), id, rules.world_id, int(GolfPhysics.CAPTURE_SPEED), int(rules.config["max_strokes"])]
+		" and ".join(Array(rules.golfers).filter(func(g: String) -> bool: return g != id)), id, id, rules.world_id, int(GolfPhysics.CAPTURE_SPEED), int(rules.config["max_strokes"])]
 
 
 ## The World thinks about the next hole in that hole's own frame.

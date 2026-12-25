@@ -4,6 +4,7 @@ It uses whatever account the `claude` command is signed in to, so no API key is
 needed. The run has no tools, no MCP servers, no project settings and an empty
 working directory: it can only return one JSON answer, which must match a schema
 built from the actions and behaviours the game offered. The game then validates it again.
+Pictures in the observation go in as image blocks, in the same single message.
 
 Every run is fresh. What the actor remembers is `render_memory(events)`, a pure
 function of the events it perceived, so the same memory can always be rebuilt
@@ -25,13 +26,14 @@ import time
 from typing import Any
 
 from ..protocol import Decide, IntentBody, Usage
-from .base import Mind
+from .base import Mind, pictures
 
 log = logging.getLogger("worldai.mind.claude_code")
 
 MEMORY_LINES = 160
+MIN_WAKE_S = 5.0
 # Bookkeeping that tells the actor nothing about the world, and bulky fields only a renderer needs.
-SKIP_EVENTS = {"decision.requested", "decision.timed_out", "actor.reachable", "actor.unreachable", "match.started", "intent.submitted", "behavior.started"}
+SKIP_EVENTS = {"decision.requested", "decision.timed_out", "actor.reachable", "actor.unreachable", "match.started", "intent.submitted", "behavior.started", "actor.saw"}
 SKIP_FIELDS = {"track", "hits", "decision_id", "source"}
 
 SYSTEM = """You are one participant in a video game. You are given your role, what you remember, \
@@ -74,6 +76,7 @@ def answer_schema(request: Decide) -> dict[str, Any]:
         "properties": {
             "choice": choices[0] if len(choices) == 1 else {"anyOf": choices},
             "say": {"type": "string", "description": "Optional line spoken aloud, 15 words at most. Leave it out unless it adds something."},
+            "check_back_in_s": {"type": "number", "minimum": MIN_WAKE_S, "description": "Optional. Ask me again after this many seconds even if nothing happens."},
             "note": {"type": "string", "description": "Optional private note to your future self. Only you will read it."},
         },
     }
@@ -88,8 +91,10 @@ def to_intent(answer: dict[str, Any], request: Decide) -> IntentBody:
 
     choice = answer.get("choice") or {}
     name = str(choice.get("action", ""))
+    wake = answer.get("check_back_in_s")
+    wake_ms = int(max(MIN_WAKE_S, wake) * 1000) if isinstance(wake, (int, float)) and not isinstance(wake, bool) and wake > 0 else None
     directive = {"kind": "directive", "op": "start"} if any(b.name == name for b in request.behaviors) else {}
-    return IntentBody(action=name, args=choice.get("args") or {}, speech=text("say", 280), note=text("note", 500), **directive)
+    return IntentBody(action=name, args=choice.get("args") or {}, speech=text("say", 280), note=text("note", 500), wake_after_ms=wake_ms, **directive)
 
 
 def render_prompt(request: Decide, events: list[dict[str, Any]]) -> str:
@@ -97,6 +102,8 @@ def render_prompt(request: Decide, events: list[dict[str, Any]]) -> str:
     for part in request.observation.get("parts", [{"type": "facts", "facts": request.observation}]):
         if part.get("type") == "text":
             out.append(str(part.get("text", "")))
+        elif part.get("type") == "image":
+            out.append("The attached picture is what you see now. " + str(part.get("caption", "")))
         else:
             out.append("What you perceive now:\n" + json.dumps(part.get("facts", part), sort_keys=True))
     out.insert(1, "What you remember, oldest first:\n" + render_memory(events))
@@ -121,13 +128,18 @@ class ClaudeCodeMind(Mind):
         return f"{self.model} answered in {time.monotonic() - t0:.1f} s"
 
     async def decide(self, request: Decide) -> tuple[IntentBody, Usage]:
-        answer, usage = await self._run(render_prompt(request, self.memory), answer_schema(request))
+        answer, usage = await self._run(render_prompt(request, self.memory), answer_schema(request), pictures(request))
         log.info("%s: %s", self.actor_id, json.dumps(answer, sort_keys=True))
         return to_intent(answer, request), usage
 
-    async def _run(self, prompt: str, schema: dict[str, Any]) -> tuple[dict[str, Any], Usage]:
+    async def _run(self, prompt: str, schema: dict[str, Any], images: list[dict[str, Any]] | None = None) -> tuple[dict[str, Any], Usage]:
+        form = ["--output-format", "json"]
+        if images:  # pictures need the streaming input format, which needs the streaming output format
+            form = ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+            content = [*images, {"type": "text", "text": prompt}]
+            prompt = json.dumps({"type": "user", "message": {"role": "user", "content": content}, "parent_tool_use_id": None}) + "\n"
         cmd = [
-            self.bin, "-p", "--output-format", "json", "--json-schema", json.dumps(schema),
+            self.bin, "-p", *form, "--json-schema", json.dumps(schema),
             "--model", self.model, "--effort", self.effort, "--system-prompt", SYSTEM,
             "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
             "--no-session-persistence",
@@ -149,14 +161,29 @@ class ClaudeCodeMind(Mind):
         return parse_result(out.decode(errors="replace"), err.decode(errors="replace"))
 
 
+def _result_message(out: str) -> dict[str, Any] | None:
+    """The final message: the whole output, or with streaming output its last `result` line."""
+    try:
+        whole = json.loads(out)
+        res = whole[-1] if isinstance(whole, list) else whole
+        return res if "is_error" in res or "structured_output" in res else None
+    except (json.JSONDecodeError, TypeError, IndexError):
+        pass
+    for line in reversed(out.splitlines()):
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(message, dict) and message.get("type") == "result":
+            return message
+    return None
+
+
 def parse_result(out: str, err: str = "") -> tuple[dict[str, Any], Usage]:
     """Claude Code's JSON result to (structured answer, usage). Raises with its own words on error."""
-    try:
-        res = json.loads(out)
-    except json.JSONDecodeError:
-        raise RuntimeError(f"claude gave no JSON result: {(err or out).strip()[:300]}") from None
-    if isinstance(res, list):  # verbose output lists every message; the result is last
-        res = res[-1]
+    res = _result_message(out)
+    if res is None:
+        raise RuntimeError(f"claude gave no JSON result: {(err or out).strip()[:300]}")
     if res.get("is_error"):
         raise RuntimeError(f"claude: {str(res.get('result') or res.get('subtype'))[:300]}")
     answer = res.get("structured_output")

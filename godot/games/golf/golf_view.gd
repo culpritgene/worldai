@@ -5,11 +5,17 @@ extends Node3D
 
 const BALL_SCALE := 0.0032  # balls never look smaller than this share of their distance
 
+## Words floating in the world belong to whoever reads them: the person's on one
+## render layer, the AI golfer's on another, so neither sees the other's.
+const PERSON_LAYER := 2
+const RIVAL_LAYER := 3
+
 signal ball_landed(golfer: String)
 signal ball_hit(what: String, speed: float, at: Vector3)
 
 var course: GolfCourse
 var camera := Camera3D.new()
+var rival_eye: Camera3D        # balls are drawn once more, sized for this camera
 var colours: Dictionary = {}   # golfer -> Color
 var _land: Node3D
 var _balls: Dictionary = {}    # golfer -> MeshInstance3D
@@ -52,7 +58,9 @@ func _ready() -> void:
 	add_child(sun)
 	camera.fov = 60
 	camera.far = 900.0
+	camera.set_cull_mask_value(RIVAL_LAYER, false)
 	add_child(camera)
+	_aim.layers = 1 << (PERSON_LAYER - 1)
 	_aim.material_override = _flat_material(Color(1, 1, 1, 0.85))
 	add_child(_aim)
 
@@ -62,10 +70,14 @@ func _process(delta: float) -> void:
 	for g: String in _flights.keys():
 		_advance(g, delta)
 	for g: String in _balls:
-		var b: MeshInstance3D = _balls[g]
-		var size := maxf(0.035, camera.global_position.distance_to(b.global_position) * BALL_SCALE)
-		b.scale = Vector3.ONE * size
-		b.position = _resting[g] + Vector3(0, size, 0)
+		_size_ball(_balls[g], _resting[g], camera)
+		if rival_eye:
+			_size_ball((_balls[g] as Node3D).get_child(0), _resting[g], rival_eye)
+
+
+func _size_ball(b: Node3D, at: Vector3, seen_from: Camera3D) -> void:
+	var size := maxf(0.035, seen_from.global_position.distance_to(at) * BALL_SCALE)
+	b.global_transform = Transform3D(Basis.from_scale(Vector3.ONE * size), at + Vector3(0, size, 0))
 
 
 func _advance(g: String, delta: float) -> void:
@@ -126,6 +138,11 @@ func place_ball(golfer: String, at: Array, shown: bool) -> void:
 		m.emission_enabled = true
 		m.emission = colour * 0.3
 		b.material_override = m
+		b.layers = 1 << (PERSON_LAYER - 1)
+		var twin := b.duplicate() as MeshInstance3D
+		twin.layers = 1 << (RIVAL_LAYER - 1)
+		twin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		b.add_child(twin)
 		add_child(b)
 		_balls[golfer] = b
 		var t := MeshInstance3D.new()
@@ -146,12 +163,16 @@ func is_flying(golfer: String) -> bool:
 	return _flights.has(golfer)
 
 
+func has_ball(golfer: String) -> bool:
+	return _resting.has(golfer)
+
+
 func ball(golfer: String) -> Vector3:
 	return _resting[golfer]
 
 
 ## A word floating over a place, the same size at any distance. "" hides it.
-func mark(id: String, at: Vector3, text: String, colour: Color = Color.WHITE, up: float = 0.0) -> void:
+func mark(id: String, at: Vector3, text: String, colour: Color = Color.WHITE, up: float = 0.0, layer: int = PERSON_LAYER) -> void:
 	if not _marks.has(id):
 		var l := Label3D.new()
 		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -162,6 +183,7 @@ func mark(id: String, at: Vector3, text: String, colour: Color = Color.WHITE, up
 		l.outline_size = 14
 		l.outline_modulate = Color(0.04, 0.07, 0.06)
 		l.offset.y = up
+		l.layers = 1 << (layer - 1)
 		add_child(l)
 		_marks[id] = l
 	var l: Label3D = _marks[id]

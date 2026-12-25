@@ -68,6 +68,7 @@ func _dress(look: Dictionary) -> void:
 	_tag.pixel_size = 0.0035
 	_tag.font_size = 64
 	_tag.outline_size = 16
+	_tag.layers = 1 << (GolfView.PERSON_LAYER - 1)
 	add_child(_tag)
 	_player.play("Idle")
 
@@ -163,6 +164,8 @@ class GolferPose:
 		_act = move_toward(_act, 1.0 if acting else 0.0, delta * 5.0)
 		if figure.looking and figure.other and _golf < 0.01:
 			_look_at(figure.other.head_position())
+		if b.air > 0.0:
+			_airborne(smoothstep(0.0, 0.25, b.air))
 		if _golf > 0.0:
 			_golf_pose(smoothstep(0.0, 1.0, _golf))
 		else:
@@ -208,6 +211,12 @@ class GolferPose:
 		_arm("R", hands + along * 0.09, w)
 		var free := s.get_bone_global_pose(_bone("hand_R")).origin
 		_hold(free.lerp(hands, w), along, length)
+
+	func _airborne(w: float) -> void:
+		_leg("L", Vector3(0.12, 0.30, 0.10), w)
+		_leg("R", Vector3(-0.12, 0.22, -0.16), w)
+		_arm("L", Vector3(0.52, 1.45, 0.12), w)
+		_arm("R", Vector3(-0.52, 1.45, 0.12), w)
 
 	## Walking: the club hangs from one hand, the one that is not waving.
 	func _carry() -> void:

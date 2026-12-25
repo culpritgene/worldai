@@ -22,6 +22,7 @@ var note := _label(17)
 var club := _label(19)
 var journal := _label(14)
 var chat := LineEdit.new()
+var picture := TextureRect.new()
 var meter := Control.new()
 var _subtitle := _label(20)
 var _card := _label(19)
@@ -45,6 +46,9 @@ func _ready() -> void:
 	twists.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_box("status", status, Control.PRESET_BOTTOM_LEFT)
 	_box("journal", _wrap(journal, 380), Control.PRESET_CENTER_LEFT)
+	picture.custom_minimum_size = Vector2(400, 225)
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_box("picture", picture, Control.PRESET_CENTER_RIGHT)
 	meter.custom_minimum_size = Vector2(420, 34)
 	meter.draw.connect(_draw_meter)
 	chat.placeholder_text = "Say something and press Enter"
@@ -66,7 +70,7 @@ func _ready() -> void:
 	_box("card", _wrap(_card, 560), Control.PRESET_CENTER_TOP)
 	for l: Label in [_subtitle, note, club, hint, _card]:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	for b: String in ["journal", "subtitle", "swing", "note", "card", "chat", "status"]:
+	for b: String in ["journal", "subtitle", "swing", "note", "card", "chat", "status", "picture"]:
 		_boxes[b].visible = false
 
 
@@ -148,6 +152,16 @@ func show_journal(on: bool) -> void:
 	_boxes["journal"].visible = on and not _history.is_empty()
 
 
+## A picture in the corner, for instance what somebody else sees. null hides it.
+func show_picture(what: Texture2D) -> void:
+	picture.texture = what
+	_boxes["picture"].visible = what != null
+
+
+func has_picture() -> bool:
+	return _boxes["picture"].visible
+
+
 func show_swing(on: bool) -> void:
 	_boxes["swing"].visible = on
 
@@ -224,5 +238,5 @@ func _box(id: String, inner: Control, preset: Control.LayoutPreset) -> void:
 	add_child(p)
 	p.set_anchors_and_offsets_preset(preset, Control.PRESET_MODE_MINSIZE, 14)
 	p.grow_horizontal = {Control.PRESET_TOP_LEFT: Control.GROW_DIRECTION_END, Control.PRESET_BOTTOM_LEFT: Control.GROW_DIRECTION_END,
-		Control.PRESET_CENTER_LEFT: Control.GROW_DIRECTION_END, Control.PRESET_TOP_RIGHT: Control.GROW_DIRECTION_BEGIN}.get(preset, Control.GROW_DIRECTION_BOTH)
-	p.grow_vertical = {Control.PRESET_BOTTOM_LEFT: Control.GROW_DIRECTION_BEGIN, Control.PRESET_CENTER_LEFT: Control.GROW_DIRECTION_BOTH}.get(preset, Control.GROW_DIRECTION_END)
+		Control.PRESET_CENTER_LEFT: Control.GROW_DIRECTION_END, Control.PRESET_TOP_RIGHT: Control.GROW_DIRECTION_BEGIN, Control.PRESET_CENTER_RIGHT: Control.GROW_DIRECTION_BEGIN}.get(preset, Control.GROW_DIRECTION_BOTH)
+	p.grow_vertical = {Control.PRESET_BOTTOM_LEFT: Control.GROW_DIRECTION_BEGIN, Control.PRESET_CENTER_RIGHT: Control.GROW_DIRECTION_BOTH, Control.PRESET_CENTER_LEFT: Control.GROW_DIRECTION_BOTH}.get(preset, Control.GROW_DIRECTION_END)

@@ -17,6 +17,8 @@ Needs Godot 4.7, [uv](https://docs.astral.sh/uv/) and a signed-in `claude` comma
 | W A S D, Shift, mouse or arrows | Walk, run, look around |
 | A D, W S, Q E at the ball | Aim, planned distance, club (hold Shift for fine steps) |
 | Space, three times | Start the bar; stop it at green for the planned distance; stop it at blue on the way back to hit straight |
+| Space, X on foot | Jump (forward when walking); swing the club at nothing, the way you look |
+| V | Show or hide the last picture Birdie was sent |
 | T | Talk. Birdie hears you, and answers when it has something to say. "Come over here" works too |
 | 1 to 7 | Wave, cheer, laugh, shrug, bow, high five, dance |
 | G | Give Birdie a putt of up to 3 m |
@@ -24,7 +26,7 @@ Needs Godot 4.7, [uv](https://docs.astral.sh/uv/) and a signed-in `claude` comma
 | M | Spoken voices on or off (macOS voices) |
 | Esc | Free the mouse, then quit |
 
-Whoever is further from the cup plays first. Birdie walks to its ball while you play and may think ahead. The World is asked once after each hole; what it changes besides the land lasts for one hole.
+Whoever is further from the cup plays first. Birdie is free to go anywhere, look around, jump and swing at any time, also while you play. Only a swing at its own ball on its turn is a stroke; other swings touch nothing. The World is asked once after each hole; what it changes besides the land lasts for one hole.
 
 ## Switches (`match_config.json`)
 
@@ -32,13 +34,16 @@ The shared switches are described in `protocol/match_config.schema.json`. The on
 
 | Switch | Effect |
 | --- | --- |
-| `actors[].mind` | `claude_code:sonnet`, `claude_code:opus`, `claude_code:haiku`, `random_legal` |
+| `actors[].mind` | `claude_code:claude-sonnet-5-6`, `claude_code:opus`, `claude_code:haiku`, `random_legal` |
 | `roles.world.power` | `none`: land and weather only. `rules`: also physics and rules. `code`: also laws |
 | `roles.world.sees_all` | `true`: the World reads Birdie's private notes |
 | `game.world_restraint` | `high`: leave at least two of three holes alone. `medium`: every second. `low`: change something most times. This is advice in its brief |
 | `game.changes_per_break`, `max_laws` | Hard limits on how much the World may do between two holes |
 | `game.holes`, `max_strokes` | 1 to 9 holes; the most a hole can cost |
 | `game.voices` | Speak lines aloud with the computer's voices |
+| `game.actors.<id>.sees` | `true`: with every question the AI gets a picture from a camera behind its own character, like yours, on top of the numbers. Pictures are kept in `golf_<time>_seen/` beside the match log |
+| `game.own_initiative` | How many times in a row an AI golfer may act with nothing new happening, so that an idle game does not use up your plan |
+| `game.patience_s` | How long an AI golfer may keep everybody waiting on its turn before a script plays for it |
 | `game.aim_error_deg`, `power_error` | How shaky Birdie's hands are |
 | `game.idle_check_s` | How often to check an idle AI is still there |
 | `game.actors.<id>.persona` | Character, in your words |
@@ -49,7 +54,9 @@ The shared switches are described in `protocol/match_config.schema.json`. The on
 ## How it fits together
 
 - `golf_rules.gd` holds the rules. `golf_course.gd` is the land. `golf_physics.gd` flies the ball without a scene, so a flight is the same in the game, in tests and in the scripted golfer's rehearsals.
-- `golf_play_shot.gd` is the golfer's one big behaviour: walk to the ball, wait for the turn, address it, swing. The AI picks club, aim and power; the script moves the body. The stroke goes back through the rules, which add hand error. A trained swing or walk would replace this file.
+- What an AI golfer can do with its body is a list of behaviours. `go_to`, `look`, `jump` and `do_steps` (several in a row from one decision) come from `addons/worldai/behaviors` and work in any 3D game. `golf_swing.gd` adds `swing`, and `golf_play_shot.gd` is a shortcut that walks, waits for the turn and swings. The AI picks where, which way and how hard; scripts move the body, and trained policies could replace them one by one. A stroke goes back through the rules, which add hand error.
+- An AI golfer is asked when something happens near it, when its ball stops, when its turn comes, when what it started is finished, and after a pause it chose itself (`check_back_in_s`).
+- `WaiEyes` (`addons/worldai/actors`) draws an actor's view just before it is asked. Labels in the picture are its own: `your ball`, `cup`, `player`.
 - `golf_director.gd` says when a ball has stopped and a hole is over, and asks an AI again when it forgot to act. After three tries a script makes that one move, so the match cannot get stuck.
 - `golf_game.gd` draws what the events say and turns keys into the same actions the AI has. `golfer_figure.gd` poses the characters; `tools/make_golf_sounds.py` makes the sounds.
 - `golf_rule_code.gd` runs the World's laws. A law is a trigger, a condition and assignments, written as Godot expressions. Every name is checked against a whitelist first, so a law can do sums on the ball and nothing else. A law that fails in flight is struck out.

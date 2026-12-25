@@ -48,6 +48,7 @@ var _world_words := ""
 var _changes: Array[String] = []
 var _twist_card := ""
 var _was_turn := ""
+var _eyes: WaiEyes                  # what the rival's mind is shown
 var _checked: Dictionary = {}       # actor_id -> msec of the last contact with its model
 var _demo := OS.get_environment("WAI_GOLF_DEMO")
 var _demo_shots := 0
@@ -66,6 +67,7 @@ func _ready() -> void:
 	if _demo != "":  # a self-check never makes a sound
 		AudioServer.set_bus_mute(0, true)
 		_sound.muted = true
+	var log_name := "golf_%d" % int(Time.get_unix_time_from_system())
 	var path := OS.get_environment("WAI_GOLF_CONFIG")
 	var config := GolfMatch.load_config(path if path != "" else GolfMatch.CONFIG_PATH)
 	if _demo == "":
@@ -76,6 +78,8 @@ func _ready() -> void:
 	for g in _match.rules.golfers:
 		if g != _me:
 			_rival = g
+	if _match.config["game"].get("actors", {}).get(_rival, {}).get("sees", false):
+		_open_eyes(log_name)
 	_view.colours = {_me: YOU, _rival: RIVAL}
 	for g: String in _match.places.bodies:
 		var f := GolferFigure.make(_match.places.bodies[g], LOOKS[0 if g == _me else 1])
@@ -90,7 +94,7 @@ func _ready() -> void:
 	_view.ball_hit.connect(func(what: String, speed: float, at: Vector3) -> void: _sound.land(what, speed, at))
 	_view.ball_landed.connect(_on_landed)
 	_match.runner.event_committed.connect(_on_event)
-	var log_path := ProjectSettings.globalize_path("user://runs/golf_%d.jsonl" % int(Time.get_unix_time_from_system()))
+	var log_path := ProjectSettings.globalize_path("user://runs/%s.jsonl" % log_name)
 	_match.runner.event_log.open(log_path)
 	print("match log: ", log_path)
 	set_process(false)
@@ -100,6 +104,21 @@ func _ready() -> void:
 	set_process(true)
 	if _demo == "":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## The rival's own camera, of the same kind as the person's.
+func _open_eyes(log_name: String) -> void:
+	var state := _match.runner.state
+	_eyes = WaiEyes.make(func() -> Transform3D:
+		_rival_marks()
+		return _behind(_rival, GolfObservation.view_heading(_match.rules, _rival, state), 0.28), func() -> String:
+		return GolfObservation.view_caption(_match.rules, _rival, state))
+	_eyes.camera.far = 900.0
+	_eyes.camera.set_cull_mask_value(GolfView.PERSON_LAYER, false)
+	_eyes.save_to = ProjectSettings.globalize_path("user://runs/%s_seen" % log_name)
+	add_child(_eyes)
+	_view.rival_eye = _eyes.camera
+	(_match.runner.actors[_rival] as WaiActor).eyes = _eyes
 
 
 ## Ask every AI for a real answer before play, so nobody tees off in a dead world.
@@ -217,6 +236,10 @@ func _on_event(e: WaiEvent) -> void:
 			_hud.tell("You give %s the putt." % _name(p["to"]) if e.actor == _me else "%s gives you the putt." % _name(e.actor))
 			if p["to"] == _me:
 				_leave_stance()
+		"actor.saw":
+			_seen_file = p["picture"]
+		"golf.swung":
+			_sound.play("whoosh", _figures[e.actor].global_position, -10.0)
 		"golf.gestured":
 			if e.actor == _rival:
 				_later("gesture_%s" % p["gesture"], 0.7)
@@ -361,6 +384,8 @@ func _process(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if _s().is_empty() or _mode != Mode.WALK:
 		return
+	if (_match.runner.actors[_me] as WaiActor).behaviors.running() == "jump":
+		return
 	var body := _body(_me)
 	var auto := (_match.runner.actors[_me] as WaiActor).behaviors
 	var way := Vector2.ZERO
@@ -374,7 +399,7 @@ func _physics_process(delta: float) -> void:
 	elif auto.current == null:
 		body.halt()
 	var rival := _body(_rival)  # face whoever is close, when there is nothing else to do
-	if (_match.runner.actors[_rival] as WaiActor).behaviors.current == null and rival.at().distance_to(body.at()) < 15.0:
+	if (_match.runner.actors[_rival] as WaiActor).behaviors.current == null and is_nan(rival.look) and rival.at().distance_to(body.at()) < 15.0:
 		rival.face(body.at(), delta)
 
 
@@ -405,6 +430,7 @@ func _idle(delta: float) -> void:
 
 
 var _heading_for_ball := false
+var _seen_file := ""
 
 
 func _near_ball() -> bool:
@@ -427,6 +453,25 @@ func _go() -> void:
 		args = {"target": "cup", "arrive_distance": 5.0}
 	_yaw = (_ball() if owes else _course().tee if _s()["phase"] == "break" else _course().cup).angle_to_point(_body(_me).at()) + PI
 	_match.runner.submit(WaiIntent.start("go_to", args), _me, "human")
+
+
+## Space on foot: up, or forward when walking.
+func _jump() -> void:
+	var body := _body(_me)
+	var args := {"height_m": 0.6}
+	if body.speed_now > 1.0:
+		args["distance_m"] = 3.5 if body.speed_now > JOG_MPS + 1.0 else 2.2
+	_match.runner.submit(WaiIntent.start("jump", args), _me, "human")
+
+
+## X: a swing at nothing, the way the camera looks.
+func _swing_freely() -> void:
+	if _my_turn() and _body(_me).at().distance_to(_ball()) <= GolfSwing.REACH_M:
+		_hud.tell("F takes your stance for the real stroke.")
+		return
+	var to := _body(_me).at() + Vector2.from_angle(_yaw) * 10.0
+	var there := GolfCourse.to_3d(to.x, 0, to.y)
+	_match.runner.submit(WaiIntent.start("swing", {"club": _club, "power": 0.7, "x": there.x, "z": there.z}), _me, "human")
 
 
 func _footsteps() -> void:
@@ -469,16 +514,24 @@ func _place_camera(delta: float, cut: bool = false) -> void:
 		var h := c.height(_ball().x, _ball().y)
 		_view.look(GolfCourse.to_3d(from.x, h + back * 0.5, from.y), GolfCourse.to_3d(target.x, h + 0.1, target.y), 6.0, cut)
 		return
-	var head: Vector3 = _figures[_me].head_position() if not cut else c.on_ground(_body(_me).at()) + Vector3(0, 1.65, 0)
-	var forward := Vector2.from_angle(_yaw)
+	var at := _behind(_me, _yaw, _pitch, cut)
+	_view.look(at.origin, at.origin - at.basis.z, 12.0, cut)
+
+
+## Where a camera floats that looks over a golfer's shoulder.
+func _behind(golfer: String, yaw: float, pitch: float, on_body: bool = false) -> Transform3D:
+	var c := _course()
+	var head: Vector3 = _figures[golfer].head_position() if not on_body else c.on_ground(_body(golfer).at()) + Vector3(0, 1.65, 0)
+	var forward := Vector2.from_angle(yaw)
 	var look_dir := GolfCourse.to_3d(forward.x, 0, forward.y)
 	var side := look_dir.cross(Vector3.UP)
 	var from := head
 	for away: float in [4.6, 3.4, 2.4, 1.6]:  # come closer rather than look through leaves
-		from = head - look_dir * away * cos(_pitch) + Vector3.UP * (away * sin(_pitch) + 0.35) + side * 0.7
+		from = head - look_dir * away * cos(pitch) + Vector3.UP * (away * sin(pitch) + 0.35) + side * 0.7
 		if not _in_leaves(from):
 			break
-	_view.look(from, head + look_dir * 3.0 + side * 0.7 - Vector3.UP * _pitch, 12.0, cut)
+	from.y = maxf(from.y, c.height(-from.z, from.x) + 0.5)
+	return Transform3D(Basis.IDENTITY, from).looking_at(head + look_dir * 3.0 + side * 0.7 - Vector3.UP * pitch)
 
 
 func _in_leaves(p: Vector3) -> bool:
@@ -507,6 +560,20 @@ func _marks() -> void:
 	var thinking: bool = _match.guards.has(_rival) and _match.runner.is_deciding(_rival)
 	_figures[_rival].tag("…" if thinking else "")
 	_view.mark("rival", _figures[_rival].global_position + Vector3(0, 2.6, 0), "%s  %s" % [_name(_rival), _metres(me.distance_to(rival))] if me.distance_to(rival) > 14.0 else "", RIVAL)
+
+
+## The same kind of words for the rival, seen only in its picture.
+func _rival_marks() -> void:
+	var c := _course()
+	var from := _body(_rival).at()
+	for g: String in _figures:
+		var own := g == _rival
+		var there := GolfCourse.to_map(_view.ball(g)) if _view.has_ball(g) else from
+		var shown := _view.has_ball(g) and _match.rules.owes_shot(_match.runner.state, g) and from.distance_to(there) > 1.5
+		_view.mark("seen_ball_" + g, c.on_ground(there) + Vector3(0, 1.2, 0), "%s  %s" % ["your ball" if own else g + "_ball", _metres(from.distance_to(there))] if shown else "", RIVAL if own else YOU, -45.0, GolfView.RIVAL_LAYER)
+	var goal := c.tee if _s()["phase"] == "break" else c.cup
+	_view.mark("seen_goal", c.on_ground(goal) + Vector3(0, 5.2 if _s()["phase"] == "play" else 2.6, 0), "%s  %s" % ["next tee" if _s()["phase"] == "break" else "cup", _metres(from.distance_to(goal))], Color(1, 1, 1, 0.9), 45.0, GolfView.RIVAL_LAYER)
+	_view.mark("seen_me", _figures[_me].global_position + Vector3(0, 2.3, 0), _me, YOU, 0.0, GolfView.RIVAL_LAYER)
 
 
 func _text() -> void:
@@ -573,7 +640,7 @@ func _hint() -> String:
 	if _body(_me).at().distance_to(_body(_rival).at()) < 12.0:
 		parts.append("1 wave  2 cheer  3 laugh  4 shrug  5 bow  6 high five  7 dance")
 	else:
-		parts.append("WASD  walk      Shift  run      Tab  map")
+		parts.append("WASD  walk      Space  jump      X  swing      Tab  map      V  Birdie's view")
 	return "      ".join(parts)
 
 
@@ -663,7 +730,7 @@ func _slope_text() -> String:
 
 func _swing_step(delta: float) -> void:
 	var b := _body(_me)
-	var size := GolfPlayShot.swing_length(_club, _reach / _full())
+	var size := GolfSwing.length_of(_club, _reach / _full())
 	match _mode:
 		Mode.AIM:
 			if _hud.chat.visible:
@@ -756,6 +823,13 @@ func _key(k: Key) -> void:
 				_hud.dismiss()
 			elif _mode != Mode.WALK:
 				_press()
+			else:
+				_jump()
+		KEY_X:
+			if _mode == Mode.WALK:
+				_swing_freely()
+		KEY_V:
+			_hud.show_picture(_eyes.get_texture() if _eyes and _seen_file != "" and not _hud.has_picture() else null)
 		KEY_F:
 			if _mode == Mode.WALK:
 				_go()

@@ -17,6 +17,7 @@ func _run_all() -> void:
 		_test_clubs, _test_law_sandbox, _test_laws_change_flight, _test_scripted_match, _test_every_ball_can_be_reached,
 		_test_turns_and_company, _test_world_changes_are_judged, _test_world_acts_between_holes_only,
 		_test_idle_minds_do_not_stall_the_match, _test_world_power_limits_its_changes, _test_guard_covers_a_lost_world,
+		_test_free_moves, _test_going_on_alone_has_a_limit, _test_a_ball_that_comes_back,
 	]
 	var only := OS.get_environment("WAI_TEST")
 	for t in tests:
@@ -355,3 +356,84 @@ func _test_mind_service() -> void:
 	_check(_events(m, "golf.hole_ended").size() == 2, "both holes were finished")
 	print("pass  two holes through the mind service: %s" % [m.rules.result(m.runner.state)])
 	m.dispose()
+
+
+## An AI golfer that does whatever the test tells it next, then keeps quiet.
+func _puppet(m: GolfMatch, plan: Array) -> Array:
+	var asked: Array = []
+	(m.runner.actors["birdie"] as WaiActor).set_controller(WaiScriptController.make(func(r: WaiDecisionRequest) -> WaiIntent:
+		asked.append(r)
+		return plan.pop_front() if not plan.is_empty() else WaiIntent.make("keep_quiet")))
+	return asked
+
+
+func _test_free_moves() -> void:
+	var m := _build({"holes": 1, "patience_s": 100000})
+	_by_hand(m)
+	var birdie: GolfBody = m.places.bodies["birdie"]
+	var peak: Array[float] = [0.0]
+	_puppet(m, [WaiIntent.start("do_steps", {"steps": [
+		{"do": "go_to", "args": {"target": "cup", "arrive_distance": 6.0}},
+		{"do": "look", "args": {"target": "tee"}},
+		{"do": "jump", "args": {"height_m": 1.0, "distance_m": 2.0}},
+		{"do": "swing", "args": {"club": "driver", "power": 1.0, "target": "tee"}},
+	]})])
+	m.runner.event_committed.connect(func(e: WaiEvent) -> void:
+		if e.type == "body.jumped":
+			while birdie.airborne():
+				peak[0] = maxf(peak[0], birdie.air)
+				await physics_frame)
+	m.runner.run_match()
+	await _until(m, func() -> bool: return _events(m, "golf.swung").size() > 0, "Birdie to walk, look, jump and swing")
+	var c := m.places.course
+	_check(birdie.at().distance_to(c.cup) < 9.0, "it went to the cup on somebody else's turn")
+	_check(birdie.gaze().angle_to(c.on_ground(c.tee) - birdie.position) < 0.4, "it looks back at the tee")
+	_check(peak[0] > 0.85 and peak[0] < 1.05, "it jumped 1 m high: %.2f" % peak[0])
+	_check(_events(m, "golf.shot").is_empty() and _events(m, "golf.swung")[0].payload["hit"] == "nothing", "a swing away from the ball moves no ball")
+	await _until(m, func() -> bool: return _events(m, "behavior.finished").any(func(e: WaiEvent) -> bool: return e.payload["behavior"] == "do_steps"), "the plan's end")
+	# Stepwise play: the person hits first, then Birdie walks to its ball and swings there.
+	var plan := [WaiIntent.start("do_steps", {"steps": [
+		{"do": "go_to", "args": {"target": "birdie_ball", "arrive_distance": 1.0}},
+		{"do": "swing", "args": {"club": "wedge", "power": 0.4, "target": "cup"}},
+	]})]
+	_puppet(m, plan)
+	var you: GolfBody = m.places.bodies["player"]
+	you.address(GolfRules.ball_at(m.runner.state, "player"), 0.0)
+	_check(m.act("swing", {"club": "wedge", "aim_deg": 0.0, "power": 0.3}) == "", "the person tees off")
+	await _until(m, func() -> bool: return _events(m, "golf.shot").size() >= 2, "Birdie's stroke in steps")
+	_check(_events(m, "golf.shot")[-1].actor == "birdie", "swinging at its own ball on its turn is a stroke")
+	# A pond stops nobody in the air, but one cannot stand in it.
+	var pond: Dictionary = c.paints.filter(func(f: Dictionary) -> bool: return f["surface"] == "water")[0]
+	var shore := Vector2(pond["along"] - float(pond["radius"]) - 1.0, pond["right"])
+	birdie.stand_at(shore)
+	birdie.jump(3.0, GolfCourse.to_3d(6.0, 0, 0))
+	while birdie.airborne():
+		birdie.glide(1.0 / 60.0)
+	_check(c.walkable(birdie.at()) and birdie.at().distance_to(shore) < 1.5, "a leap that ends in a pond is taken back")
+	print("pass  golfers move, look, jump and swing as they like")
+	m.dispose()
+
+
+func _test_going_on_alone_has_a_limit() -> void:
+	var m := _build({"holes": 1, "own_initiative": 5})
+	_by_hand(m)
+	var hops: Array = []
+	for i in 60:
+		hops.append(WaiIntent.start("jump", {}))
+	var asked := _puppet(m, hops)
+	m.runner.run_match()
+	await _until(m, func() -> bool: return m.runner.sim_time > 60.0, "a minute of nothing")
+	_check(asked.size() >= 5 and asked.size() <= 7, "it acts on its own a few times, then waits: %d" % asked.size())
+	var before := asked.size()
+	m.act("talk", {}, "Hello!")
+	await _until(m, func() -> bool: return m.runner.sim_time > 90.0, "a while")
+	_check(asked.size() >= before + 5 and asked.size() <= before + 7, "company starts it again: %d" % (asked.size() - before))
+	var facts: Dictionary = (asked[-1] as WaiDecisionRequest).observation["parts"][1]["facts"]
+	_check(facts["ground_to_cup"].size() >= 5 and facts["places"].has("birdie_ball") and facts["slope_percent"].has("at_ball"), "it knows the ground and the places")
+	print("pass  nobody around, nothing to do: it comes to rest")
+	m.dispose()
+
+
+func _test_a_ball_that_comes_back() -> void:
+	_check(GolfRules._came_back(Vector2.ZERO, [[0, 0, 0], [20, 3, 0], [12, 1, 0]]) == 8.0, "rolling back is reported")
+	_check(GolfRules._came_back(Vector2.ZERO, [[0, 0, 0], [20, 3, 0], [19, 1, 0]]) == 0.0, "a small roll back is not worth a word")

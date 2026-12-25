@@ -6,6 +6,7 @@ offered. A golfer with a ball to play hits it straight at the cup. FAKE_CLAUDE_E
 a signed-out Claude Code does.
 """
 
+import base64
 import json
 import os
 import re
@@ -16,6 +17,14 @@ args = sys.argv[1:]
 assert "-p" in args and args[args.index("--tools") + 1] == "", "must run headless with no tools"
 schema = json.loads(args[args.index("--json-schema") + 1])
 prompt = sys.stdin.read()
+streaming = "stream-json" in args
+if streaming:
+    assert "--verbose" in args and args[args.index("--output-format") + 1] == "stream-json", "streaming input needs both"
+    message = json.loads(prompt)
+    assert message["type"] == "user" and message["message"]["role"] == "user"
+    assert any(b["type"] == "image" and base64.b64decode(b["source"]["data"]) for b in message["message"]["content"])
+    prompt = "\n".join(b["text"] for b in message["message"]["content"] if b["type"] == "text")
+    print(json.dumps({"type": "system", "subtype": "init"}))
 if os.environ.get("FAKE_CLAUDE_ERROR"):
     print(json.dumps({"type": "result", "subtype": "success", "is_error": True, "result": os.environ["FAKE_CLAUDE_ERROR"]}))
     sys.exit(1)

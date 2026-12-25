@@ -32,7 +32,9 @@ static func build(parent: Node, p_config: Dictionary, mind_url: String = "", tok
 	m.runner.configure(shared)
 	m.rules.config = game
 	m.rules.bodies = m.places
-	m.rules.has_plan = func(id: String) -> bool: return (m.runner.actors[id] as WaiActor).behaviors.running() == "play_shot"
+	m.rules.has_plan = m._has_plan
+	m.rules.may_act_alone = func(id: String) -> bool: return m.director.initiative(id) > 0
+	m.places.ball_of = func(id: String) -> Vector2: return GolfRules.ball_at(m.runner.state, id)
 	parent.add_child(m.runner)
 	if mind_url != "":
 		m.client = WaiMindClient.new()
@@ -66,8 +68,15 @@ func _add(a: Dictionary, role: WaiRole, own: Dictionary) -> void:
 		places.bodies[id] = body
 		actor.behaviors = WaiBehaviorHost.make(id, body, places)
 		actor.behaviors.progress_interval_s = 0.0
-		actor.behaviors.register(func() -> WaiBehavior: return GolfPlayShot.make(rules, runner.state))
-		actor.behaviors.register(func() -> WaiBehavior: return WaiGoTo3D.new())
+		var walk := func() -> WaiBehavior:
+			var w := WaiGoTo3D.new()
+			w.timeout_s = 120.0  # it is a large course
+			return w
+		for b: Callable in [func() -> WaiBehavior: return GolfPlayShot.make(rules, runner.state), walk,
+				func() -> WaiBehavior: return WaiLook3D.new(), func() -> WaiBehavior: return WaiJump3D.new(), func() -> WaiBehavior: return GolfSwing.make(rules, runner.state)]:
+			actor.behaviors.register(b)
+		var steps := actor.behaviors.specs().duplicate()
+		actor.behaviors.register(func() -> WaiBehavior: return WaiSequence.make(steps))
 		if a["controller"] == "human":
 			human = id
 		else:
@@ -75,6 +84,17 @@ func _add(a: Dictionary, role: WaiRole, own: Dictionary) -> void:
 	if a["controller"] != "human":
 		actor.set_controller(_controller(a, own))
 	runner.add_actor(actor)
+
+
+## Is this golfer's body already on its way to a stroke?
+func _has_plan(id: String) -> bool:
+	var host := (runner.actors[id] as WaiActor).behaviors
+	match host.running():
+		"play_shot", "swing":
+			return true
+		"do_steps":
+			return host.current.args["steps"].any(func(s: Dictionary) -> bool: return s["do"] in ["play_shot", "swing"])
+	return false
 
 
 func _controller(a: Dictionary, own: Dictionary) -> WaiController:

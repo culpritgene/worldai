@@ -62,6 +62,10 @@ func on_perceive(event: WaiEvent) -> void:
 	stand_in.on_perceive(event)
 
 
+func takes_pictures() -> bool:
+	return primary.takes_pictures()
+
+
 func kind() -> String:
 	return primary.kind()
 

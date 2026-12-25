@@ -8,7 +8,8 @@ static func golfer(rules: GolfRules, runner: WaiMatchRunner) -> WaiScriptControl
 	return WaiScriptController.make(func(r: WaiDecisionRequest) -> WaiIntent:
 		if r.running_behavior == "" and rules.owes_shot(runner.state, r.actor_id):
 			return WaiIntent.start("play_shot", choose_swing(rules, r.actor_id, runner.state))
-		return answer(runner))
+		var walk := stroll(rules, r.actor_id, runner.state) if r.running_behavior == "" else {}
+		return answer(runner, r.actor_id) if walk.is_empty() else WaiIntent.start("go_to", walk))
 
 
 static func world(runner: WaiMatchRunner) -> WaiScriptController:
@@ -16,10 +17,29 @@ static func world(runner: WaiMatchRunner) -> WaiScriptController:
 		return choose_change(runner.state) if "shape_world" in r.action_names() else WaiIntent.make("watch"))
 
 
-## Return a gesture with a gesture, and words with a wave.
-static func answer(runner: WaiMatchRunner) -> WaiIntent:
+## Where to be when there is no ball to play: at the next tee, or out of the
+## line of whoever still putts. {} to stay.
+static func stroll(rules: GolfRules, id: String, state: WaiWorldState) -> Dictionary:
+	var ground := rules.course(state)
+	var at := GolfCourse.to_map(rules.bodies.position_of(id))
+	if state.data["phase"] == "break":
+		return {"target": "tee", "arrive_distance": 4.0} if at.distance_to(ground.tee) > 6.0 else {}
+	var first := rules.turn(state)
+	if first in ["", id]:
+		return {}
+	var ball := GolfRules.ball_at(state, first)
+	if at.distance_to(Geometry2D.get_closest_point_to_segment(at, ball, ground.cup)) > 3.0:
+		return {}
+	var p := ground.on_ground(GolfPlayShot.aside(at, ball, ground.cup, 4.5))
+	return {"x": p.x, "z": p.z} if ground.walkable(GolfCourse.to_map(p)) else {}
+
+
+## Return a gesture with a gesture, and words with a wave, once.
+static func answer(runner: WaiMatchRunner, id: String) -> WaiIntent:
 	for i in range(runner.event_log.events.size() - 1, maxi(-1, runner.event_log.events.size() - 12), -1):
 		var e := runner.event_log.events[i]
+		if e.actor == id and e.type == "golf.gestured":
+			break
 		if e.type == "golf.gestured":
 			return WaiIntent.make("gesture", {"gesture": e.payload["gesture"]})
 		if e.type == "actor.said":

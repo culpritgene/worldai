@@ -209,7 +209,8 @@
           "description": "Which mind configuration drives this actor, e.g. random_legal or a named persona."
         },
         "observation": {
-          "type": "object"
+          "type": "object",
+          "description": "Usually {parts: [...]}. Part types: text {text}; facts {facts}; events {events}; image {media_type, data (base64), caption}. A mind that cannot use a part type may skip it."
         },
         "actions": {
           "type": "array",

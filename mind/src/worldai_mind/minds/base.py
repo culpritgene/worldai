@@ -37,3 +37,12 @@ class Mind(ABC):
 
     @abstractmethod
     async def decide(self, request: Decide) -> tuple[IntentBody, Usage]: ...
+
+
+def pictures(request: Decide) -> list[dict[str, Any]]:
+    """The observation's pictures as Claude image blocks."""
+    return [
+        {"type": "image", "source": {"type": "base64", "media_type": p["media_type"], "data": p["data"]}}
+        for p in request.observation.get("parts", [])
+        if p.get("type") == "image"
+    ]

@@ -78,6 +78,21 @@ def test_a_behaviour_is_offered_and_started():
     assert acted.kind is None and acted.speech is None  # an action is the default kind
 
 
+def test_a_picture_reaches_the_model(mind):
+    picture = {"type": "image", "media_type": "image/jpeg", "data": "aGk=", "caption": "Looking at the cup."}
+    request = REQUEST.model_copy(update={"observation": {"parts": [*REQUEST.observation["parts"], picture]}})
+    prompt = render_prompt(request, [])
+    assert "Looking at the cup." in prompt and "aGk=" not in prompt
+    intent, usage = asyncio.run(mind.decide(request))  # the fake checks the message format
+    assert intent.action == "watch" and usage.input_tokens == 15
+
+
+def test_it_may_ask_to_be_woken():
+    assert to_intent({"choice": {"action": "watch", "args": {}}, "check_back_in_s": 20}, REQUEST).wake_after_ms == 20000
+    assert to_intent({"choice": {"action": "watch", "args": {}}, "check_back_in_s": 0.1}, REQUEST).wake_after_ms == 5000
+    assert to_intent({"choice": {"action": "watch", "args": {}}}, REQUEST).wake_after_ms is None
+
+
 def test_result_without_an_answer_is_an_error():
     with pytest.raises(RuntimeError, match="no structured answer"):
         parse_result(json.dumps({"is_error": False, "subtype": "success", "result": "hello"}))

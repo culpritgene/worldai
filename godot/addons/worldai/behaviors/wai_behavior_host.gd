@@ -44,6 +44,11 @@ func register(factory: Callable) -> void:
 	_specs.append(s)
 
 
+## A fresh behaviour by name, for behaviours made of other behaviours.
+func create(name: String) -> WaiBehavior:
+	return _new(name)
+
+
 func specs() -> Array[Dictionary]:
 	return _specs
 

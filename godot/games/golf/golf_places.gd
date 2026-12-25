@@ -6,6 +6,7 @@ const CELL := 3.0
 
 var bodies: Dictionary = {}  # golfer -> GolfBody
 var course: GolfCourse
+var ball_of: Callable        # golfer -> Vector2 on the map
 var _grid: AStarGrid2D
 
 
@@ -43,9 +44,9 @@ func _cell(p: Vector2) -> Vector2i:
 	return c.clamp(Vector2i.ZERO, _grid.region.size - Vector2i.ONE)
 
 
-## Besides golfers, one can walk to the tee and the cup of the hole.
+## Besides golfers, one can name the tee, the cup and each ball ("birdie_ball").
 func has_entity(id: String) -> bool:
-	return bodies.has(id) or id in ["tee", "cup"]
+	return bodies.has(id) or id in ["tee", "cup"] or (id.ends_with("_ball") and bodies.has(id.trim_suffix("_ball")))
 
 
 func position_of(id: String) -> Vector3:
@@ -53,6 +54,8 @@ func position_of(id: String) -> Vector3:
 		return course.on_ground(course.tee)
 	if id == "cup":
 		return course.on_ground(course.cup)
+	if id.ends_with("_ball"):
+		return course.on_ground(ball_of.call(id.trim_suffix("_ball")))
 	return (bodies[id] as GolfBody).position
 
 

@@ -59,8 +59,10 @@ const PHYSICS_RANGE := {"gravity": [0.25, 2.0], "bounce": [0.2, 2.5], "grip": [0
 var config: Dictionary
 ## Where bodies are. Set by the match; replay does not need it.
 var bodies: WaiWorldQuery
-## Is this golfer already walking to a shot it chose? Set by the match.
+## Is this golfer already on its way to a stroke it chose? Set by the match.
 var has_plan := func(_golfer: String) -> bool: return false
+## May this golfer go on doing things nobody prompted? Set by the match.
+var may_act_alone := func(_golfer: String) -> bool: return true
 var world_power := WaiRole.Power.CODE
 var golfers: PackedStringArray = []
 ## Golfers whose swings get simulated hand error.
@@ -87,6 +89,10 @@ func first_wake_s(actor_id: String) -> float:
 
 func default_wake_s() -> float:
 	return INF
+
+
+func may_go_on(actor_id: String) -> bool:
+	return may_act_alone.call(actor_id)
 
 
 func setup(_state: WaiWorldState, _actor_ids: PackedStringArray, rng: RandomNumberGenerator) -> Array[WaiEvent]:
@@ -262,14 +268,21 @@ func wakes(actor_id: String, event: WaiEvent) -> bool:
 	if not actor_id in ai_golfers:
 		return false
 	if event.actor == actor_id:
-		return (event.type == "behavior.failed" and event.payload["behavior"] == "play_shot") \
-			or (event.type == "golf.shot" and not event.payload["done"])
+		match event.type:
+			"golf.ball_at_rest":
+				return true
+			"behavior.finished", "behavior.failed":  # what it did by itself is done: what next?
+				var stroke: bool = event.payload["behavior"] == "play_shot" or event.payload.get("result", {}).get("hit") == "your ball"
+				return may_act_alone.call(actor_id) and (event.type == "behavior.failed" or not stroke)
+		return false
 	match event.type:
 		"golf.hole_started":
 			return true
+		"golf.hole_ended":
+			return int(event.payload["next_hole"]) >= 0
 		"actor.said":
 			return not event.actor in ai_golfers and event.actor != world_id
-		"golf.gestured":
+		"golf.gestured", "golf.swung", "body.jumped":
 			return not event.actor in ai_golfers and bodies != null and bodies.distance(actor_id, event.actor) <= HEARING_M
 		"golf.ball_at_rest":  # only what is worth a word, or a conceded putt
 			return not event.actor in ai_golfers and (event.payload["outcome"] != "rest" or float(event.payload["to_cup"]) < 1.2)
@@ -587,12 +600,21 @@ func _resolve_swing(g: String, a: Dictionary, state: WaiWorldState, rng: RandomN
 		"from": ball["at"], "ends_at": ends, "outcome": r["outcome"], "surface": ground.surface(end.x, end.y),
 		"distance": snappedf(from.distance_to(Vector2(r["end"][0], r["end"][1])), 0.1),
 		"to_cup": 0.0 if r["outcome"] == "holed" else snappedf(end.distance_to(ground.cup), 0.1), "strokes": strokes, "law_penalty": r["penalty"],
-		"laws_fired": r["laws_fired"], "done": r["outcome"] == "holed" or picked_up, "picked_up": picked_up,
+		"laws_fired": r["laws_fired"], "came_back_m": _came_back(from, r["track"]), "done": r["outcome"] == "holed" or picked_up, "picked_up": picked_up,
 		"seconds": r["seconds"], "hits": r["hits"], "track": r["track"],
 	}, g)]
 	for name: String in r["laws_broken"]:
 		events.append(WaiEvent.make("golf.law_broke", {"name": name, "reason": "its code failed while a ball was moving"}, world_id))
 	return events
+
+
+## How far a ball rolled or bounced back towards where it was hit from. 0 when little.
+static func _came_back(from: Vector2, track: Array) -> float:
+	var furthest := 0.0
+	for p: Array in track:
+		furthest = maxf(furthest, from.distance_to(Vector2(p[0], p[2])))
+	var back := furthest - from.distance_to(Vector2(track[-1][0], track[-1][2]))
+	return snappedf(back, 0.1) if back > 2.0 else 0.0
 
 
 ## Called when a ball stops or a putt is given: is the hole over?

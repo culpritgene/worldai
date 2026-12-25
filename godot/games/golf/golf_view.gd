@@ -1,21 +1,23 @@
 class_name GolfView
 extends Node3D
-## Draws a golf hole and its balls. Knows nothing about turns: the game tells it
-## which course to show, where balls are, and which tracks to play.
+## Draws the course, the balls and their flights. Knows nothing about turns or
+## rules: the game tells it what to show and when a ball starts to fly.
 
-const COLOURS: Array[Color] = [Color(1.0, 0.95, 0.35), Color(0.45, 0.8, 1.0), Color(1.0, 0.55, 0.8), Color(0.7, 1.0, 0.6)]
-const BALL_SCALE := 0.013  # balls never look smaller than this share of their distance
+const BALL_SCALE := 0.0032  # balls never look smaller than this share of their distance
+
+signal ball_landed(golfer: String)
+signal ball_hit(what: String, speed: float, at: Vector3)
 
 var course: GolfCourse
 var camera := Camera3D.new()
-var second_view := SubViewport.new()
-var _second_camera := Camera3D.new()
-var _hole_node: Node3D
-var _balls: Dictionary = {}   # golfer -> MeshInstance3D
+var colours: Dictionary = {}   # golfer -> Color
+var _land: Node3D
+var _balls: Dictionary = {}    # golfer -> MeshInstance3D
 var _resting: Dictionary = {}  # golfer -> point on or above the ground
-var _trails: Dictionary = {}  # golfer -> MeshInstance3D
+var _trails: Dictionary = {}   # golfer -> MeshInstance3D
+var _marks: Dictionary = {}    # name -> Label3D
+var _flights: Dictionary = {}  # golfer -> {track, hits, t}
 var _aim := MeshInstance3D.new()
-var _flag: Node3D
 var _want := Transform3D.IDENTITY
 var _speed := 4.0
 
@@ -28,7 +30,8 @@ func _ready() -> void:
 	e.sky = Sky.new()
 	var sky := ProceduralSkyMaterial.new()
 	sky.sky_top_color = Color(0.25, 0.47, 0.78)
-	sky.sky_horizon_color = Color(0.74, 0.84, 0.92)
+	sky.sky_horizon_color = Color(0.62, 0.78, 0.92)
+	sky.sky_curve = 0.25
 	sky.ground_horizon_color = Color(0.60, 0.70, 0.66)
 	sky.ground_bottom_color = Color(0.20, 0.32, 0.20)
 	e.sky.sky_material = sky
@@ -45,35 +48,46 @@ func _ready() -> void:
 	sun.light_color = Color(1.0, 0.95, 0.86)
 	sun.light_energy = 1.1
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 220.0
+	sun.directional_shadow_max_distance = 130.0
 	add_child(sun)
-	camera.fov = 55
+	camera.fov = 60
 	camera.far = 900.0
 	add_child(camera)
-	second_view.size = Vector2i(400, 240)
-	second_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	add_child(second_view)
-	_second_camera.fov = 50
-	_second_camera.far = 900.0
-	second_view.add_child(_second_camera)
 	_aim.material_override = _flat_material(Color(1, 1, 1, 0.85))
 	add_child(_aim)
 
 
 func _process(delta: float) -> void:
 	camera.global_transform = camera.global_transform.interpolate_with(_want, 1.0 - exp(-_speed * delta))
+	for g: String in _flights.keys():
+		_advance(g, delta)
 	for g: String in _balls:
 		var b: MeshInstance3D = _balls[g]
-		var size := maxf(0.06, camera.global_position.distance_to(b.global_position) * BALL_SCALE * 0.25)
+		var size := maxf(0.035, camera.global_position.distance_to(b.global_position) * BALL_SCALE)
 		b.scale = Vector3.ONE * size
 		b.position = _resting[g] + Vector3(0, size, 0)
+
+
+func _advance(g: String, delta: float) -> void:
+	var f: Dictionary = _flights[g]
+	f["t"] += delta
+	var track: Array = f["track"]
+	var p := _at(track, f["t"])
+	_resting[g] = p
+	_draw_trail(g, track, f["t"])
+	while not f["hits"].is_empty() and float(f["hits"][0][0]) <= f["t"]:
+		var h: Array = f["hits"].pop_front()
+		ball_hit.emit(h[1], h[2], p)
+	if f["t"] * GolfPhysics.TRACK_HZ >= track.size() - 1:
+		_flights.erase(g)
+		ball_landed.emit(g)
 
 
 func look(from: Vector3, at: Vector3, speed: float = 4.0, cut: bool = false) -> void:
 	if from.distance_to(at) < 0.1:
 		return
 	if course:
-		from.y = maxf(from.y, course.height(-from.z, from.x) + 1.2)
+		from.y = maxf(from.y, course.height(-from.z, from.x) + 0.5)
 	_want = Transform3D(Basis.IDENTITY, from).looking_at(at, Vector3.UP)
 	_speed = speed
 	if cut:
@@ -84,69 +98,82 @@ func spot(at: Array) -> Vector3:
 	return GolfCourse.to_3d(at[0], course.height(at[0], at[1]), at[1])
 
 
-func show_course(p_course: GolfCourse, cup_radius: float) -> void:
+func show_course(p_course: GolfCourse, hole: int, cup_radius: float) -> void:
 	course = p_course
-	if _hole_node:
-		_hole_node.queue_free()
-	_hole_node = Node3D.new()
-	add_child(_hole_node)
-	_hole_node.add_child(_ground())
+	if _land:
+		_land.queue_free()
+	_land = Node3D.new()
+	add_child(_land)
+	_land.add_child(_ground())
+	_land.add_child(_trees())
 	for f in course.paints:
 		if f["surface"] == "water":
-			_hole_node.add_child(_pond(f))
+			_land.add_child(_pond(f))
 	for o in course.objects:
-		_hole_node.add_child(_object(o))
-	_flag = _cup(cup_radius)
-	_hole_node.add_child(_flag)
+		if o["object"] != "tree":
+			_land.add_child(_object(o))
+	for i in course.layout["holes"].size():
+		_land.add_child(_cup(i, i == hole, cup_radius if i == hole else 0.2))
 
 
-func place_ball(golfer: String, index: int, at: Array, shown: bool) -> void:
+func place_ball(golfer: String, at: Array, shown: bool) -> void:
 	if not _balls.has(golfer):
+		var colour: Color = colours[golfer]
 		var b := MeshInstance3D.new()
 		b.mesh = _sphere(1.0)
-		b.material_override = StandardMaterial3D.new()
-		(b.material_override as StandardMaterial3D).albedo_color = COLOURS[index % COLOURS.size()]
-		(b.material_override as StandardMaterial3D).emission_enabled = true
-		(b.material_override as StandardMaterial3D).emission = COLOURS[index % COLOURS.size()] * 0.35
+		var m := StandardMaterial3D.new()
+		m.albedo_color = colour.lerp(Color.WHITE, 0.45)
+		m.emission_enabled = true
+		m.emission = colour * 0.3
+		b.material_override = m
 		add_child(b)
 		_balls[golfer] = b
 		var t := MeshInstance3D.new()
-		t.material_override = _flat_material(Color(COLOURS[index % COLOURS.size()], 0.8))
+		t.material_override = _flat_material(Color(colour, 0.7))
 		add_child(t)
 		_trails[golfer] = t
-	_resting[golfer] = spot(at)
-	(_balls[golfer] as Node3D).visible = shown
+	if not _flights.has(golfer):
+		_resting[golfer] = spot(at)
+		(_balls[golfer] as Node3D).visible = shown
 
 
-## Play tracks together. Follows `mine` with the main camera and `other` with the small view.
-## Returns when every ball has stopped.
-func play_shots(tracks: Dictionary, mine: String, other: String, pace: float = 1.0) -> void:
-	hide_aim()
-	second_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if tracks.has(other) and tracks.has(mine) else SubViewport.UPDATE_DISABLED
-	var longest := 0.0
-	for g: String in tracks:
-		longest = maxf(longest, (tracks[g].size() - 1) / GolfPhysics.TRACK_HZ)
-	var lead := mine if tracks.has(mine) else str(tracks.keys()[0])
-	var t := 0.0
-	while t < longest + 0.7:
-		await get_tree().process_frame
-		t += minf(get_process_delta_time(), 0.1) * pace
-		for g: String in tracks:
-			var track: Array = tracks[g]
-			var p := _at(track, t)
-			(_balls[g] as Node3D).visible = true
-			_resting[g] = p
-			_draw_trail(g, track, t)
-		_follow(tracks[lead], t)
-		if second_view.render_target_update_mode == SubViewport.UPDATE_ALWAYS:
-			var o := _chase(tracks[other], t)
-			_second_camera.global_transform = Transform3D(Basis.IDENTITY, o[0]).looking_at(o[1], Vector3.UP)
-	second_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+func start_flight(golfer: String, track: Array, hits: Array) -> void:
+	(_balls[golfer] as Node3D).visible = true
+	_flights[golfer] = {"track": track, "hits": hits.duplicate(true), "t": 0.0}
+
+
+func is_flying(golfer: String) -> bool:
+	return _flights.has(golfer)
+
+
+func ball(golfer: String) -> Vector3:
+	return _resting[golfer]
+
+
+## A word floating over a place, the same size at any distance. "" hides it.
+func mark(id: String, at: Vector3, text: String, colour: Color = Color.WHITE, up: float = 0.0) -> void:
+	if not _marks.has(id):
+		var l := Label3D.new()
+		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		l.fixed_size = true
+		l.no_depth_test = true
+		l.pixel_size = 0.0009
+		l.font_size = 40
+		l.outline_size = 10
+		l.offset.y = up
+		add_child(l)
+		_marks[id] = l
+	var l: Label3D = _marks[id]
+	l.visible = text != ""
+	l.text = text
+	l.modulate = colour
+	l.position = at
 
 
 func clear_trails() -> void:
 	for g: String in _trails:
-		(_trails[g] as MeshInstance3D).mesh = null
+		if not _flights.has(g):
+			(_trails[g] as MeshInstance3D).mesh = null
 
 
 ## A line on the ground along the aim, with a ring where the planned shot would
@@ -199,21 +226,17 @@ static func _p(a: Array) -> Vector3:
 	return GolfCourse.to_3d(a[0], a[1], a[2])
 
 
-func _chase(track: Array, t: float) -> Array[Vector3]:
-	var p := _at(track, t)
+## Fly the camera behind a ball in the air.
+func chase(golfer: String) -> void:
+	if not _flights.has(golfer):
+		return
+	var track: Array = _flights[golfer]["track"]
+	var p: Vector3 = _resting[golfer]
 	var goal := _p(track[-1])
 	var way := (goal - _p(track[0])) * Vector3(1, 0, 1)
 	way = way.normalized() if way.length() > 0.1 else Vector3.FORWARD
-	var total := goal.distance_to(_p(track[0]))
-	var back := clampf(total * 0.09, 3.0, 13.0)
-	var from := p - way * back + Vector3(0, back * 0.42, 0)
-	from.y = maxf(from.y, course.height(-from.z, from.x) + 1.0)
-	return [from, p + way * back * 0.4]
-
-
-func _follow(track: Array, t: float) -> void:
-	var c := _chase(track, t)
-	look(c[0], c[1], 5.0)
+	var back := clampf(goal.distance_to(_p(track[0])) * 0.09, 3.0, 13.0)
+	look(p - way * back + Vector3(0, back * 0.42, 0), p + way * back * 0.4, 5.0)
 
 
 func _draw_trail(g: String, track: Array, t: float) -> void:
@@ -224,7 +247,7 @@ func _draw_trail(g: String, track: Array, t: float) -> void:
 	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 	for i in n + 1:
 		var p := _p(track[i])
-		var w := 0.03 + camera.global_position.distance_to(p) * 0.0016
+		var w := 0.008 + camera.global_position.distance_to(p) * 0.0013
 		im.surface_add_vertex(p + Vector3(0, 0.12 + w, 0))
 		im.surface_add_vertex(p + Vector3(0, 0.12 - w, 0))
 	im.surface_end()
@@ -274,18 +297,29 @@ func _ground() -> MeshInstance3D:
 	var paints: Array[Vector4] = []
 	for f in course.paints:
 		paints.append(Vector4(f["along"], f["right"], f["radius"], GolfCourse.SURFACES.find(f["surface"])))
-	mat.set_shader_parameter("paint_count", paints.size())
+	mat.set_shader_parameter("paint_count", mini(64, paints.size()))
 	paints.resize(64)
 	mat.set_shader_parameter("paints", paints)
-	var line: Array[Vector2] = []
-	for a: Array in course.hole["fairway"]:
-		line.append(Vector2(a[0], a[1]))
-	mat.set_shader_parameter("fairway_count", line.size())
-	line.resize(8)
-	mat.set_shader_parameter("fairway", line)
-	mat.set_shader_parameter("fairway_half_width", course.hole["fairway_half_width"])
-	mat.set_shader_parameter("green_centre", course.green_centre())
-	mat.set_shader_parameter("green_radius", course.hole["green_radius"])
+	var lines: Array[Vector2] = []
+	var greens: Array[Vector4] = []
+	var tees: Array[Vector2] = []
+	var areas: Array[Vector3] = []
+	for h: Dictionary in course.layout["holes"]:
+		for a: Array in h["fairway"]:
+			lines.append(Vector2(a[0], a[1]))
+		greens.append(Vector4(h["green"][0], h["green"][1], h["green_radius"], h["fairway_half_width"]))
+		tees.append(Vector2(h["tee"][0], h["tee"][1]))
+		var middle := (tees[-1] + Vector2(greens[-1].x, greens[-1].y)) * 0.5
+		areas.append(Vector3(middle.x, middle.y, middle.distance_to(tees[-1]) + 45.0))
+	mat.set_shader_parameter("hole_count", tees.size())
+	lines.resize(36)
+	greens.resize(9)
+	tees.resize(9)
+	areas.resize(9)
+	mat.set_shader_parameter("fairways", lines)
+	mat.set_shader_parameter("greens", greens)
+	mat.set_shader_parameter("tees", tees)
+	mat.set_shader_parameter("areas", areas)
 	mat.set_shader_parameter("tee_radius", GolfCourse.TEE_RADIUS)
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
@@ -339,13 +373,6 @@ func _object(o: Dictionary) -> Node3D:
 	n.position = spot([o["along"], o["right"]])
 	var size: float = o["size"]
 	match o["object"]:
-		"tree":
-			var shade := 0.85 + 0.3 * absf(sin(float(o["along"]) * 12.9))
-			_part(n, _cylinder(size * 0.03, size * 0.05, size * 0.5), Vector3(0, size * 0.22, 0), _solid(Color(0.32, 0.22, 0.14)))
-			var leaf := _solid(Color(0.12, 0.34, 0.12) * shade)
-			_part(n, _sphere(size * 0.27), Vector3(0, size * 0.62, 0), leaf)
-			_part(n, _sphere(size * 0.21), Vector3(size * 0.1, size * 0.8, size * 0.05), leaf)
-			_part(n, _sphere(size * 0.19), Vector3(-size * 0.12, size * 0.74, -size * 0.06), leaf)
 		"rock":
 			_part(n, _sphere(size), Vector3.ZERO, _solid(Color(0.46, 0.45, 0.44)))
 		"bumper":
@@ -359,13 +386,66 @@ func _object(o: Dictionary) -> Node3D:
 	return n
 
 
-func _cup(radius: float) -> Node3D:
+## All trees in one draw call per part.
+func _trees() -> Node3D:
+	var trees := course.objects.filter(func(o: Dictionary) -> bool: return o["object"] == "tree")
+	var out := Node3D.new()
+	var bark := Color(0.46, 0.33, 0.23)
+	var leaf := Color(0.30, 0.56, 0.24)
+	for part: Array in [  # mesh for a tree 1 m tall, where, colour
+		[_cylinder(0.03, 0.05, 0.55), Vector3(0, 0.22, 0), bark], [_sphere(0.27), Vector3(0, 0.60, 0), leaf],
+		[_sphere(0.21), Vector3(0.10, 0.80, 0.05), leaf], [_sphere(0.19), Vector3(-0.13, 0.74, -0.06), leaf], [_sphere(0.17), Vector3(0.02, 0.62, 0.20), leaf],
+	]:
+		var mesh: PrimitiveMesh = part[0]
+		if mesh is SphereMesh:
+			(mesh as SphereMesh).radial_segments = 12
+			(mesh as SphereMesh).rings = 7
+		else:
+			(mesh as CylinderMesh).radial_segments = 8
+		var mat := _solid(Color.WHITE)
+		mat.vertex_color_use_as_albedo = true
+		mesh.material = mat
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = mesh
+		mm.instance_count = trees.size()
+		for i in trees.size():
+			var o: Dictionary = trees[i]
+			var turn := float(o["along"]) * 7.7
+			var size: float = o["size"]
+			var place := Transform3D(Basis(Vector3.UP, turn).scaled(Vector3.ONE * size), spot([o["along"], o["right"]]))
+			mm.set_instance_transform(i, place * Transform3D(Basis.IDENTITY, part[1]))
+			mm.set_instance_color(i, (part[2] as Color).srgb_to_linear() * (0.8 + 0.4 * absf(sin(float(o["along"]) * 12.9))))
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = mm
+		out.add_child(node)
+	return out
+
+
+func _cup(index: int, current: bool, radius: float) -> Node3D:
+	var h: Dictionary = course.layout["holes"][index]
 	var n := Node3D.new()
-	n.position = spot([course.cup.x, course.cup.y])
-	_part(n, _cylinder(radius + 0.06, radius + 0.06, 0.03), Vector3(0, 0.03, 0), _flat_material(Color(0.95, 0.95, 0.95)))
-	_part(n, _cylinder(radius, radius, 0.03), Vector3(0, 0.05, 0), _flat_material(Color(0.03, 0.03, 0.03)))
-	_part(n, _cylinder(0.03, 0.03, 5.0), Vector3(0, 2.5, 0), _solid(Color(0.95, 0.95, 0.95)))
+	n.position = spot(h["cup"])
+	_part(n, _cylinder(radius + 0.03, radius + 0.03, 0.02), Vector3(0, 0.02, 0), _flat_material(Color(0.95, 0.95, 0.95)))
+	_part(n, _cylinder(radius, radius, 0.02), Vector3(0, 0.03, 0), _flat_material(Color(0.03, 0.03, 0.03)))
+	var tall := 4.2 if current else 2.4
+	_part(n, _cylinder(0.02, 0.02, tall), Vector3(0, tall * 0.5, 0), _solid(Color(0.95, 0.95, 0.95)))
 	var cloth := BoxMesh.new()
-	cloth.size = Vector3(1.7, 1.0, 0.05)
-	_part(n, cloth, Vector3(0.85, 4.4, 0), _flat_material(Color(0.93, 0.2, 0.2)))
+	cloth.size = Vector3(1.1, 0.7, 0.03) if current else Vector3(0.6, 0.4, 0.03)
+	_part(n, cloth, Vector3(cloth.size.x * 0.5, tall - cloth.size.y * 0.5, 0), _flat_material(Color(0.93, 0.2, 0.2) if current else Color(0.95, 0.95, 0.92)))
+	# A sign at the tee.
+	var sign := Label3D.new()
+	sign.text = str(index + 1)
+	sign.pixel_size = 0.006
+	sign.font_size = 96
+	sign.outline_size = 20
+	sign.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	var tee := Vector2(h["tee"][0], h["tee"][1])
+	var side := (Vector2(h["green"][0], h["green"][1]) - tee).normalized().orthogonal() * 3.0
+	sign.position = course.on_ground(tee + side) + Vector3(0, 0.75, 0) - n.position
+	n.add_child(sign)
+	var post := BoxMesh.new()
+	post.size = Vector3(0.12, 0.45, 0.12)
+	_part(n, post, sign.position - Vector3(0, 0.52, 0), _solid(Color(0.45, 0.32, 0.2)))
 	return n

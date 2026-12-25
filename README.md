@@ -39,7 +39,7 @@ Opening `godot/` in the editor and pressing Play runs the scripted version. Each
 
 ### Golf against an AI, with an AI running the world
 
-`tools/play_golf.sh` starts a golf match against an AI golfer while a second AI changes the course, the weather and the rules. Both run on a signed-in Claude Code. See [godot/games/golf](godot/games/golf/README.md).
+`tools/play_golf.sh` starts a golf match on foot against an AI golfer you can talk to, while a second AI may change the course, the weather and the rules between holes. Both run on a signed-in Claude Code. See [godot/games/golf](godot/games/golf/README.md).
 
 ## Getting the reference repos
 

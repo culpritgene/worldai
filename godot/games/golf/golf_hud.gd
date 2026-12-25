@@ -1,29 +1,36 @@
 class_name GolfHud
 extends CanvasLayer
-## Everything drawn over the course: scores, wind, laws, messages, the swing meter.
+## Everything drawn over the course, kept to a few lines. Spoken words go through
+## one subtitle lane: a line stays long enough to read, and the next one waits.
 
-const FEED_LINES := 7
-const INK := Color(0.95, 0.96, 0.93)
-const PANEL := Color(0.05, 0.08, 0.07, 0.72)
+const INK := Color(0.97, 0.97, 0.94)
+const PANEL := Color(0.04, 0.07, 0.06, 0.62)
+const READ_CPS := 13.0      # characters per second a relaxed reader takes in
+const READ_MIN_S := 3.5
+const NOTE_S := 4.5
 
 signal said(text: String)
+signal line_shown(speaker: String, text: String)
 
-var hole := _label(15)
+var hole := _label(18)
 var scores := _label(15)
-var sky := _label(15)
-var laws := _label(14)
-var feed := _label(14)
-var banner := _label(22)
-var hint := _label(14)
-var club := _label(20)
+var sky := _label(16)
+var twists := _label(14)
 var status := _label(14)
+var hint := _label(15)
+var note := _label(17)
+var club := _label(19)
+var journal := _label(14)
 var chat := LineEdit.new()
 var meter := Control.new()
-var second := TextureRect.new()
-var _second_box: PanelContainer
-var _swing_box: PanelContainer
-var _feed: Array[String] = []
-var _banner_until := 0
+var _subtitle := _label(20)
+var _card := _label(19)
+var _boxes: Dictionary = {}
+var _lines: Array[Dictionary] = []
+var _line_left := 0.0
+var _note_left := 0.0
+var _card_left := 0.0
+var _history: Array[String] = []
 ## Meter state, set by the game: planned = 1.0. mark < 0 hides the power mark.
 var meter_on := false
 var meter_at := 0.0
@@ -31,65 +38,123 @@ var meter_mark := -1.0
 
 
 func _ready() -> void:
-	_box(_column([hole, scores]), Control.PRESET_TOP_LEFT)
-	_box(_column([sky, laws]), Control.PRESET_TOP_RIGHT)
-	_box(_column([status, feed]), Control.PRESET_BOTTOM_LEFT)
-	laws.custom_minimum_size.x = 270
-	laws.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	feed.custom_minimum_size.x = 300
-	feed.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_box("hole", _column([hole, scores]), Control.PRESET_TOP_LEFT)
+	_box("sky", _column([sky, twists]), Control.PRESET_TOP_RIGHT)
+	_wrap(twists, 250)
+	sky.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	twists.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_box("status", status, Control.PRESET_BOTTOM_LEFT)
+	_box("journal", _wrap(journal, 380), Control.PRESET_CENTER_LEFT)
 	meter.custom_minimum_size = Vector2(420, 34)
 	meter.draw.connect(_draw_meter)
-	chat.placeholder_text = "Say something, then press Enter. Everyone hears it with your next swing."
+	chat.placeholder_text = "Say something and press Enter"
+	chat.custom_minimum_size.x = 520
+	chat.max_length = 200
 	chat.visible = false
-	chat.custom_minimum_size.x = 420
 	chat.text_submitted.connect(func(t: String) -> void:
 		close_chat()
 		if t.strip_edges() != "":
 			said.emit(t.strip_edges()))
-	club.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_swing_box = _box(_column([club, meter, chat, hint]), Control.PRESET_CENTER_BOTTOM)
-	banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	banner.custom_minimum_size.x = 520
-	_box(banner, Control.PRESET_CENTER_TOP)
-	second.custom_minimum_size = Vector2(360, 216)
-	second.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_second_box = _box(second, Control.PRESET_BOTTOM_RIGHT)
-	_second_box.visible = false
-	_swing_box.visible = false
-	(banner.get_parent().get_parent() as Control).visible = false
+	var bottom := _column([])
+	bottom.alignment = BoxContainer.ALIGNMENT_END
+	for part: Array in [["subtitle", _wrap(_subtitle, 640)], ["swing", _column([club, meter])], ["chat", chat], ["note", note], ["hint", hint]]:
+		bottom.add_child(_panel(part[0], part[1]))
+	add_child(bottom)
+	bottom.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 14)
+	bottom.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_box("card", _wrap(_card, 560), Control.PRESET_CENTER_TOP)
+	for l: Label in [_subtitle, note, club, hint, _card]:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	for b: String in ["journal", "subtitle", "swing", "note", "card", "chat", "status"]:
+		_boxes[b].visible = false
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	meter.queue_redraw()
-	(banner.get_parent().get_parent() as Control).visible = Time.get_ticks_msec() < _banner_until
+	_line_left -= delta
+	if _line_left <= 0.0:
+		if _lines.is_empty():
+			_boxes["subtitle"].visible = false
+		else:
+			var l: Dictionary = _lines.pop_front()
+			_subtitle.text = "%s:  %s" % [l["who"], l["text"]]
+			_subtitle.add_theme_color_override("font_color", l["colour"])
+			_boxes["subtitle"].visible = true
+			_line_left = read_s(l["text"])
+			line_shown.emit(l["who"], l["text"])
+	_note_left -= delta
+	_boxes["note"].visible = _note_left > 0.0
+	if _card_left > 0.0:
+		_card_left -= delta
+		if _card_left <= 0.0:
+			_boxes["card"].visible = false
+	_boxes["hint"].visible = hint.text != ""
+	_boxes["status"].visible = status.text != ""
+
+
+static func read_s(text: String) -> float:
+	return maxf(READ_MIN_S, 1.2 + text.length() / READ_CPS)
+
+
+## Queue a spoken line.
+func subtitle(who: String, text: String, colour: Color = INK) -> void:
+	_lines.append({"who": who, "text": text, "colour": colour})
+	remember("%s: “%s”" % [who, text])
+
+
+## One short remark about what just happened; replaces the last one.
+func tell(text: String) -> void:
+	note.text = text
+	_note_left = NOTE_S
+	remember(text)
+
+
+## A card in the middle. seconds = 0 keeps it until dismiss().
+func show_card(text: String, seconds: float = 0.0) -> void:
+	_card.text = text
+	_card_left = seconds
+	_boxes["card"].visible = true
+	_boxes["card"].size = Vector2.ZERO
+
+
+func show_sky(text: String, active: String) -> void:
+	if sky.text == text and twists.text == active:
+		return
+	sky.text = text
+	twists.text = active
+	twists.visible = active != ""
+	twists.custom_minimum_size.x = 250 if active != "" else 0
+	(_boxes["sky"] as Control).reset_size()
+	(_boxes["sky"] as Control).set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
+
+
+func has_card() -> bool:
+	return _boxes["card"].visible
+
+
+func dismiss() -> void:
+	_boxes["card"].visible = false
+	_card_left = 0.0
+
+
+## Everything said and noted, for the map screen.
+func remember(text: String) -> void:
+	_history.append(text)
+
+
+func show_journal(on: bool) -> void:
+	journal.text = "\n".join(_history.slice(-14))
+	_boxes["journal"].visible = on and not _history.is_empty()
 
 
 func show_swing(on: bool) -> void:
-	_swing_box.visible = on
-
-
-func line(text: String) -> void:
-	_feed.append(text)
-	if _feed.size() > FEED_LINES:
-		_feed.pop_front()
-	feed.text = "\n".join(_feed)
-
-
-func announce(text: String, seconds: float = 4.0) -> void:
-	banner.text = text
-	_banner_until = Time.get_ticks_msec() + int(seconds * 1000)
-
-
-func show_second(texture: Texture2D) -> void:
-	second.texture = texture
-	_second_box.visible = texture != null
+	_boxes["swing"].visible = on
 
 
 func open_chat() -> void:
 	chat.visible = true
+	_boxes["chat"].visible = true
 	chat.text = ""
 	chat.grab_focus()
 
@@ -97,6 +162,7 @@ func open_chat() -> void:
 func close_chat() -> void:
 	chat.release_focus()
 	chat.visible = false
+	_boxes["chat"].visible = false
 
 
 func _draw_meter() -> void:
@@ -124,6 +190,12 @@ static func _label(size: int) -> Label:
 	return l
 
 
+static func _wrap(l: Label, width: float) -> Label:
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = width
+	return l
+
+
 static func _column(items: Array) -> VBoxContainer:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
@@ -132,19 +204,25 @@ static func _column(items: Array) -> VBoxContainer:
 	return v
 
 
-func _box(inner: Control, preset: Control.LayoutPreset) -> PanelContainer:
+func _panel(id: String, inner: Control) -> PanelContainer:
 	var p := PanelContainer.new()
 	var style := StyleBoxFlat.new()
 	style.bg_color = PANEL
 	style.set_corner_radius_all(8)
-	style.set_content_margin_all(12)
+	style.set_content_margin_all(10)
+	style.content_margin_left = 14
+	style.content_margin_right = 14
 	p.add_theme_stylebox_override("panel", style)
-	var m := MarginContainer.new()
-	m.add_child(inner)
-	p.add_child(m)
+	p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	p.add_child(inner)
+	_boxes[id] = p
+	return p
+
+
+func _box(id: String, inner: Control, preset: Control.LayoutPreset) -> void:
+	var p := _panel(id, inner)
 	add_child(p)
 	p.set_anchors_and_offsets_preset(preset, Control.PRESET_MODE_MINSIZE, 14)
 	p.grow_horizontal = {Control.PRESET_TOP_LEFT: Control.GROW_DIRECTION_END, Control.PRESET_BOTTOM_LEFT: Control.GROW_DIRECTION_END,
-		Control.PRESET_TOP_RIGHT: Control.GROW_DIRECTION_BEGIN, Control.PRESET_BOTTOM_RIGHT: Control.GROW_DIRECTION_BEGIN}.get(preset, Control.GROW_DIRECTION_BOTH)
-	p.grow_vertical = Control.GROW_DIRECTION_BEGIN if preset in [Control.PRESET_BOTTOM_LEFT, Control.PRESET_CENTER_BOTTOM, Control.PRESET_BOTTOM_RIGHT] else Control.GROW_DIRECTION_END
-	return p
+		Control.PRESET_CENTER_LEFT: Control.GROW_DIRECTION_END, Control.PRESET_TOP_RIGHT: Control.GROW_DIRECTION_BEGIN}.get(preset, Control.GROW_DIRECTION_BOTH)
+	p.grow_vertical = {Control.PRESET_BOTTOM_LEFT: Control.GROW_DIRECTION_BEGIN, Control.PRESET_CENTER_LEFT: Control.GROW_DIRECTION_BOTH}.get(preset, Control.GROW_DIRECTION_END)

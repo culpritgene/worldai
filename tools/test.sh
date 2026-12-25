@@ -19,7 +19,7 @@ echo "== Godot real-time and 3D pilot tests"
 "$GODOT" --headless --fixed-fps 60 --path "$ROOT/godot" -s tests/run_pilot_tests.gd
 
 echo "== Golf tests"
-"$GODOT" --headless --path "$ROOT/godot" -s tests/run_golf_tests.gd
+"$GODOT" --headless --fixed-fps 60 --path "$ROOT/godot" -s tests/run_golf_tests.gd
 
 echo "== Python tests"
 (cd "$ROOT/mind" && uv run pytest -q)
@@ -36,5 +36,5 @@ for _ in $(seq 50); do
 done
 WAI_MIND_URL="ws://127.0.0.1:$PORT" "$GODOT" --headless --path "$ROOT/godot" -s tests/run_tests.gd
 WAI_MIND_URL="ws://127.0.0.1:$PORT" "$GODOT" --headless --fixed-fps 60 --path "$ROOT/godot" -s tests/run_pilot_tests.gd
-WAI_MIND_URL="ws://127.0.0.1:$PORT" "$GODOT" --headless --path "$ROOT/godot" -s tests/run_golf_tests.gd
-WAI_GOLF_TEST_MIND=claude_code:sonnet WAI_MIND_URL="ws://127.0.0.1:$PORT" "$GODOT" --headless --path "$ROOT/godot" -s tests/run_golf_tests.gd
+WAI_TEST=none WAI_MIND_URL="ws://127.0.0.1:$PORT" "$GODOT" --headless --fixed-fps 60 --path "$ROOT/godot" -s tests/run_golf_tests.gd
+WAI_TEST=none WAI_GOLF_TEST_MIND=claude_code:sonnet WAI_MIND_URL="ws://127.0.0.1:$PORT" "$GODOT" --headless --fixed-fps 60 --path "$ROOT/godot" -s tests/run_golf_tests.gd

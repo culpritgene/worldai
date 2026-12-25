@@ -8,6 +8,10 @@ config/description="Framework for AI actors in Godot games"
 run/main_scene="res://games/pilot_room/pilot_room_demo.tscn"
 config/features=PackedStringArray("4.7")
 
+[audio]
+
+general/text_to_speech.macos=true
+
 [editor_plugins]
 
 enabled=PackedStringArray("res://addons/worldai/plugin.cfg")

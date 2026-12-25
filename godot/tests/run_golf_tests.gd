@@ -402,6 +402,15 @@ func _test_free_moves() -> void:
 	_check(m.act("swing", {"club": "wedge", "aim_deg": 0.0, "power": 0.3}) == "", "the person tees off")
 	await _until(m, func() -> bool: return _events(m, "golf.shot").size() >= 2, "Birdie's stroke in steps")
 	_check(_events(m, "golf.shot")[-1].actor == "birdie", "swinging at its own ball on its turn is a stroke")
+	# Waiting a little out of reach, it still steps up to the ball for play_shot.
+	var swung := _events(m, "golf.swung").size()
+	var data := m.runner.state.data
+	data["balls"]["player"]["done"] = true
+	await _until(m, func() -> bool: return m.rules.turn(m.runner.state) == "birdie", "Birdie's next turn")
+	birdie.stand_at(GolfRules.ball_at(m.runner.state, "birdie") + Vector2(0, 2.6))
+	m.runner.submit(WaiIntent.start("play_shot", {"club": "wedge", "aim_deg": 0, "power": 0.2}), "birdie", "test")
+	await _until(m, func() -> bool: return _events(m, "golf.shot").size() >= 3, "a stroke from 2.6 m away")
+	_check(_events(m, "golf.swung").size() == swung, "play_shot never swings at the air")
 	# A pond stops nobody in the air, but one cannot stand in it.
 	var pond: Dictionary = c.paints.filter(func(f: Dictionary) -> bool: return f["surface"] == "water")[0]
 	var shore := Vector2(pond["along"] - float(pond["radius"]) - 1.0, pond["right"])

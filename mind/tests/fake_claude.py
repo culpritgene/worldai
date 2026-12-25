@@ -37,7 +37,7 @@ def answer():
     choice = schema["properties"]["choice"]
     options = choice.get("anyOf", [choice])
     name = options[0]["properties"]["action"]["const"]
-    if name == "play_shot" and "to_cup_m" not in prompt:
+    if name == "play_shot" and '"to_cup_m"' not in prompt:
         return {"choice": {"action": "keep_quiet", "args": {}}}
     if name == "play_shot":
         dist = float(re.search(r'"to_cup_m": ([\d.]+)', prompt)[1])

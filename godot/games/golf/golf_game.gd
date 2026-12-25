@@ -570,7 +570,7 @@ func _rival_marks() -> void:
 		var own := g == _rival
 		var there := GolfCourse.to_map(_view.ball(g)) if _view.has_ball(g) else from
 		var shown := _view.has_ball(g) and _match.rules.owes_shot(_match.runner.state, g) and from.distance_to(there) > 1.5
-		_view.mark("seen_ball_" + g, c.on_ground(there) + Vector3(0, 1.2, 0), "%s  %s" % ["your ball" if own else g + "_ball", _metres(from.distance_to(there))] if shown else "", RIVAL if own else YOU, -45.0, GolfView.RIVAL_LAYER)
+		_view.mark("seen_ball_" + g, c.on_ground(there) + Vector3(0, 1.2, 0), "%s  %s" % ["your ball" if own else g + "_ball", _metres(from.distance_to(there))] if shown else "", RIVAL if own else YOU, -45.0 if own else -90.0, GolfView.RIVAL_LAYER)
 	var goal := c.tee if _s()["phase"] == "break" else c.cup
 	_view.mark("seen_goal", c.on_ground(goal) + Vector3(0, 5.2 if _s()["phase"] == "play" else 2.6, 0), "%s  %s" % ["next tee" if _s()["phase"] == "break" else "cup", _metres(from.distance_to(goal))], Color(1, 1, 1, 0.9), 45.0, GolfView.RIVAL_LAYER)
 	_view.mark("seen_me", _figures[_me].global_position + Vector3(0, 2.3, 0), _me, YOU, 0.0, GolfView.RIVAL_LAYER)

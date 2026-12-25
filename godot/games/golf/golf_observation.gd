@@ -94,7 +94,7 @@ static func _shot_facts(rules: GolfRules, id: String, state: WaiWorldState, grou
 	var turn := rules.turn(state)
 	var facts := {
 		"now": "It is your turn to play." if turn == id else "You have a shot to play, after %s." % (turn if turn != "" else "the ball in the air stops"),
-		"par": ground.hole["par"], "strokes_so_far_on_this_hole": s["balls"][id]["strokes"], "if_this_shot_goes_in_you_score": _score_name(int(s["balls"][id]["strokes"]) + 1 - int(ground.hole["par"])), "to_cup_m": snappedf(to_cup.length(), 0.1),
+		"par": ground.hole["par"], "strokes_so_far_on_this_hole": s["balls"][id]["strokes"], "if_this_shot_goes_in_you_score": _score_name(int(s["balls"][id]["strokes"]) + 1 - int(ground.hole["par"])) + _standing_after(rules, id, state), "to_cup_m": snappedf(to_cup.length(), 0.1),
 		"lie": lie, "lie_allows_power": GolfCourse.SURFACE[lie]["power"],
 		"wind_mps": {"helping": snappedf(wind.x, 0.1), "to_the_right": snappedf(wind.y, 0.1)},
 		"full_power_distance_m": rules.chart(state),
@@ -133,6 +133,18 @@ static func _slope(ground: GolfCourse, p: Vector2, line: float) -> Dictionary:
 	return {"uphill_to_cup": snappedf(slope.x, 0.1), "uphill_to_right": snappedf(slope.y, 0.1)}
 
 
+## What a holed shot would make of the match, as far as the others have come.
+static func _standing_after(rules: GolfRules, id: String, state: WaiWorldState) -> String:
+	var out := ""
+	for g: String in state.data["golfers"]:
+		if g == id:
+			continue
+		var d := GolfRules.total(state, id) + 1 - GolfRules.total(state, g)
+		var so_far := "" if state.data["balls"][g]["done"] else ", who still has to finish this hole"
+		out += "; in the whole match you would then be %s %s%s" % ["level with" if d == 0 else ("%d ahead of" % -d if d < 0 else "%d behind" % d), g, so_far]
+	return out
+
+
 static func _score_name(over: int) -> String:
 	if over < -2:
 		return "%d under par" % -over
@@ -161,6 +173,10 @@ static func _score_line(rules: GolfRules, id: String, state: WaiWorldState) -> S
 	for g: String in s["golfers"]:
 		if g != id:
 			parts.append("%s has %d%s." % [g, GolfRules.total(state, g), "" if s["phase"] == "break" else (" and is done with this hole" if s["balls"][g]["done"] else " and is still playing this hole")])
+	for g: String in s["golfers"]:
+		var d := int(s["totals"][id]) - int(s["totals"][g])
+		if g != id and rules.current_hole(state) > 0:
+			parts.append("Over the finished holes you are %s %s." % ["level with" if d == 0 else ("%d ahead of" % -d if d < 0 else "%d behind" % d), g])
 	parts.append("%d hole(s) come after this one." % (int(s["holes"]) - rules.current_hole(state) - 1))
 	return " ".join(parts)
 
@@ -187,7 +203,7 @@ How to choose a stroke:
 - full_power_distance_m gives carry (in the air) and total (with roll) on flat fairway in still air. Distance is about proportional to power: total 100 at power 1 means 50 at power 0.5. Multiply by lie_allows_power for a poor lie. Wind helps or hurts, mostly the longer clubs.
 - ground_to_cup lists [forward_m, height_m] from your ball. Add about 1 m of distance for each metre the target lies higher, and take off as much when it is lower.
 - A ball that stops on a slope steeper than about 40%% in rough, 20%% on fairway or 7%% on a green rolls back down. A shot whose came_back_m is above 0 did that or bounced back: do not repeat it, land past the slope or play around it.
-- The putter rolls. On a green its total is exact on flat ground; add about 13%% of extra distance for each 1%% of uphill slope, and take off as much for downhill. For each 1%% that the ground rises to the right, aim about 3 degrees further right, and to the left likewise. From more than 5 m, aim to finish just past the cup. A ball faster than %d m/s jumps over the cup.
+- The putter rolls. It is for greens and fairways; from rough or sand it stops after about half the distance or less, so chip with a wedge there. On a green its total is exact on flat ground; add about 13%% of extra distance for each 1%% of uphill slope, and take off as much for downhill. For each 1%% that the ground rises to the right, aim about 3 degrees further right, and to the left likewise. From more than 5 m, aim to finish just past the cup. A ball faster than %d m/s jumps over the cup.
 - Water or leaving the course costs a penalty and you play again from the same spot. %d strokes is the most a hole can cost.""" % [
 		rules.personas.get(id, "You are a golfer."), id, int(rules.config["holes"]),
 		" and ".join(Array(rules.golfers).filter(func(g: String) -> bool: return g != id)), id, id, rules.world_id, int(GolfPhysics.CAPTURE_SPEED), int(rules.config["max_strokes"])]

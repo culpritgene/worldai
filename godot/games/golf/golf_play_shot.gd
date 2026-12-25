@@ -64,7 +64,7 @@ func _ball() -> Vector2:
 ## To the ball, but keep behind the back of anyone who plays first from close by.
 func _start_walk() -> void:
 	_stage = Stage.WALK
-	var to := _ball() + (_body().at() - _ball()).limit_length(1.8) if _body().at().distance_to(_ball()) > 0.1 else _ball()
+	var to := _ball() + (_body().at() - _ball()).limit_length(1.2) if _body().at().distance_to(_ball()) > 0.1 else _ball()
 	var first := rules.turn(state)
 	if first != "" and first != host.actor_id and GolfRules.ball_at(state, first).distance_to(_ball()) < 6.0:
 		var line := Vector2.from_angle((rules.course(state).cup - GolfRules.ball_at(state, first)).angle())
@@ -105,7 +105,7 @@ func tick(delta: float) -> void:
 		Stage.WAIT:
 			if not rules.owes_shot(state, host.actor_id):
 				finish({"note": "the ball no longer needs playing"})
-			elif rules.turn(state) == host.actor_id and body.at().distance_to(_ball()) > 3.0:
+			elif rules.turn(state) == host.actor_id and body.at().distance_to(_ball()) > GolfRules.BALL_REACH - 0.2:
 				_start_walk()
 			elif rules.turn(state) == host.actor_id and _t > 0.5:
 				_swing = GolfSwing.make(rules, state)

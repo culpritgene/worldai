@@ -59,6 +59,8 @@ const PHYSICS_RANGE := {"gravity": [0.25, 2.0], "bounce": [0.2, 2.5], "grip": [0
 var config: Dictionary
 ## Where bodies are. Set by the match; replay does not need it.
 var bodies: WaiWorldQuery
+## Is this golfer already walking to a shot it chose? Set by the match.
+var has_plan := func(_golfer: String) -> bool: return false
 var world_power := WaiRole.Power.CODE
 var golfers: PackedStringArray = []
 ## Golfers whose swings get simulated hand error.
@@ -295,7 +297,7 @@ func _change_schemas() -> Array:
 	if world_power >= WaiRole.Power.RULES:
 		out.append(_op("physics", "Multiply a law of nature for the next hole. 1 is normal.", {
 			"what": {"type": "string", "enum": PHYSICS_RANGE.keys()}, "value": _num(0.2, 3)}))
-		out.append(_op("rule", "Set a rule for the next hole. cup_radius in metres; penalties in strokes.", {
+		out.append(_op("rule", "Set a rule for the next hole. cup_radius in metres (normal 0.4; 0.8 is generous, 1.5 is huge); penalties in strokes (normal 1).", {
 			"rule": {"type": "string", "enum": TUNABLES.keys()}, "value": _num(0, 3)}))
 	if world_power >= WaiRole.Power.CODE:
 		out.append(_op("write_law", "Write a new law as code. It applies to every golfer, for the next hole only.", {

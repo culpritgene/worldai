@@ -32,6 +32,7 @@ static func build(parent: Node, p_config: Dictionary, mind_url: String = "", tok
 	m.runner.configure(shared)
 	m.rules.config = game
 	m.rules.bodies = m.places
+	m.rules.has_plan = func(id: String) -> bool: return (m.runner.actors[id] as WaiActor).behaviors.running() == "play_shot"
 	parent.add_child(m.runner)
 	if mind_url != "":
 		m.client = WaiMindClient.new()

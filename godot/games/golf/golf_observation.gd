@@ -24,6 +24,8 @@ static func golfer(rules: GolfRules, id: String, state: WaiWorldState) -> Dictio
 		facts["now"] = "You are done with this hole and may watch the others finish."
 	else:
 		facts.merge(_shot_facts(rules, id, state, ground))
+		if rules.has_plan.call(id):
+			facts["now"] = "Your shot is chosen and your body is on it. Do not start play_shot again unless you want a different shot; talk, gesture or keep_quiet instead."
 	return {"parts": [{"type": "text", "text": _golfer_brief(rules, id)}, {"type": "facts", "facts": facts}]}
 
 
@@ -162,7 +164,7 @@ Golfers %s walk %d holes on you; the fewest strokes in total wins. You are asked
 %s
 - Act when it answers something: what the golfers just did, what they said, or a match that has gone one-sided. At most one idea, and small enough to explain in a sentence.
 - A hole must stay fun and playable. Do not help or punish one golfer.
-- Speak only if you changed something or were spoken to, in one plain sentence of 15 words at most. Say only what is true. When you leave things alone, leave `say` out.""" % [
+- Speak only if you changed something or were spoken to, in one plain sentence of 15 words at most. Say only what is true, and how big it is. When you leave things alone, leave `say` out.""" % [
 		rules.personas.get(rules.world_id, "You are the World."), " and ".join(rules.golfers), int(rules.config["holes"]), RESTRAINT[rules.config.get("world_restraint", "high")]]
 	if not rules.may_change(state):
 		return text + "\n\nThe match is about to start. The first hole is always played as it is. Say one short sentence of welcome, or nothing."

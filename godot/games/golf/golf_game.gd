@@ -194,6 +194,8 @@ func _on_event(e: WaiEvent) -> void:
 			if p["change"].has("along"):
 				var c: Dictionary = p["change"]
 				_visit = {"at": Vector2(c["along"], c["right"]), "away": maxf(12.0, float(c.get("radius", c.get("size", 6.0))) * 2.2), "left": 4.5}
+			elif p["change"].get("rule") == "cup_radius":
+				_visit = {"at": _course().cup, "away": 9.0, "left": 4.5}
 		"golf.change_refused":
 			var c: Variant = p["change"]
 			_changes.append("(“%s” did not happen: %s.)" % [str(c.get("name", c.get("op", "a change"))) if typeof(c) == TYPE_DICTIONARY else "A change", p["reason"]])
@@ -592,6 +594,7 @@ func _take_stance() -> void:
 	(_match.runner.actors[_me] as WaiActor).behaviors.interrupt("person")
 	_heading_for_ball = false
 	_hud.dismiss()
+	_visit = {}
 	_view.clear_trails()
 	_set_mode(Mode.AIM)
 	_hud.meter_on = false

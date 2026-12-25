@@ -63,6 +63,9 @@ func _ready() -> void:
 	add_child(_view)
 	add_child(_hud)
 	add_child(_sound)
+	if _demo != "":  # a self-check never makes a sound
+		AudioServer.set_bus_mute(0, true)
+		_sound.muted = true
 	var path := OS.get_environment("WAI_GOLF_CONFIG")
 	var config := GolfMatch.load_config(path if path != "" else GolfMatch.CONFIG_PATH)
 	if _demo == "":
@@ -429,6 +432,8 @@ func _footsteps() -> void:
 		var n := int(_figures[g].step)
 		if n != int(_steps.get(g, 0)):
 			_steps[g] = n
+			if n % 2 == 1:
+				continue  # every other step is enough
 			_sound.footstep(_figures[g].global_position)
 
 

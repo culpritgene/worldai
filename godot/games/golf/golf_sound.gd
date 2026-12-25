@@ -10,7 +10,10 @@ const VOICES := {
 	"world": [["Daniel", "Ralph", "Fred", "Rishi"], 0.7, 0.85],
 }
 
+const FOOTSTEP_DB := -24.0  # felt more than heard
+
 var voices_on := true
+var muted := false
 var _wind := AudioStreamPlayer.new()
 var _birds := AudioStreamPlayer.new()
 var _loaded: Dictionary = {}
@@ -66,12 +69,12 @@ func land(on: String, speed: float, at: Vector3) -> void:
 
 
 func footstep(at: Vector3) -> void:
-	play("step_%d" % randi_range(1, 3), at, -8.0, randf_range(0.9, 1.1))
+	play("step_%d" % randi_range(1, 3), at, FOOTSTEP_DB, randf_range(0.9, 1.1))
 
 
 ## Speak a line with the computer's own voice, if it has one.
 func speak(who: String, text: String) -> void:
-	if not voices_on or not DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH) or DisplayServer.get_name() == "headless":
+	if muted or not voices_on or not DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH) or DisplayServer.get_name() == "headless":
 		return
 	var id := _voice(VOICES[who][0])
 	if id != "":

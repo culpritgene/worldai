@@ -3,7 +3,7 @@
 It uses whatever account the `claude` command is signed in to, so no API key is
 needed. The run has no tools, no MCP servers, no project settings and an empty
 working directory: it can only return one JSON answer, which must match a schema
-built from the actions the game offered. The game then validates it again.
+built from the actions and behaviours the game offered. The game then validates it again.
 
 Every run is fresh. What the actor remembers is `render_memory(events)`, a pure
 function of the events it perceived, so the same memory can always be rebuilt
@@ -31,8 +31,8 @@ log = logging.getLogger("worldai.mind.claude_code")
 
 MEMORY_LINES = 160
 # Bookkeeping that tells the actor nothing about the world, and bulky fields only a renderer needs.
-SKIP_EVENTS = {"decision.requested", "decision.timed_out", "actor.reachable", "actor.unreachable", "match.started", "intent.submitted"}
-SKIP_FIELDS = {"track", "decision_id", "source"}
+SKIP_EVENTS = {"decision.requested", "decision.timed_out", "actor.reachable", "actor.unreachable", "match.started", "intent.submitted", "behavior.started"}
+SKIP_FIELDS = {"track", "hits", "decision_id", "source"}
 
 SYSTEM = """You are one participant in a video game. You are given your role, what you remember, \
 what you perceive now, and the actions you may take. Choose exactly one action. Think briefly: \
@@ -56,7 +56,7 @@ def render_memory(events: list[dict[str, Any]]) -> str:
 
 
 def answer_schema(request: Decide) -> dict[str, Any]:
-    """One object: the chosen action with its arguments, plus an optional spoken line."""
+    """One object: the chosen action or behaviour with its arguments, plus an optional spoken line."""
     choices = [
         {
             "type": "object",
@@ -65,7 +65,7 @@ def answer_schema(request: Decide) -> dict[str, Any]:
             "additionalProperties": False,
             "properties": {"action": {"const": a.name}, "args": a.args},
         }
-        for a in request.actions
+        for a in [*request.behaviors, *request.actions]
     ]
     return {
         "type": "object",
@@ -73,10 +73,23 @@ def answer_schema(request: Decide) -> dict[str, Any]:
         "additionalProperties": False,
         "properties": {
             "choice": choices[0] if len(choices) == 1 else {"anyOf": choices},
-            "say": {"type": "string", "description": "Optional short line spoken aloud; everyone hears it."},
+            "say": {"type": "string", "description": "Optional line spoken aloud, 15 words at most. Leave it out unless it adds something."},
             "note": {"type": "string", "description": "Optional private note to your future self. Only you will read it."},
         },
     }
+
+
+def to_intent(answer: dict[str, Any], request: Decide) -> IntentBody:
+    """Shape the answer as an intent; a behaviour becomes a directive that starts it."""
+
+    def text(key: str, limit: int) -> str | None:
+        v = answer.get(key)
+        return v.strip()[:limit] if isinstance(v, str) and v.strip() else None
+
+    choice = answer.get("choice") or {}
+    name = str(choice.get("action", ""))
+    directive = {"kind": "directive", "op": "start"} if any(b.name == name for b in request.behaviors) else {}
+    return IntentBody(action=name, args=choice.get("args") or {}, speech=text("say", 280), note=text("note", 500), **directive)
 
 
 def render_prompt(request: Decide, events: list[dict[str, Any]]) -> str:
@@ -87,7 +100,10 @@ def render_prompt(request: Decide, events: list[dict[str, Any]]) -> str:
         else:
             out.append("What you perceive now:\n" + json.dumps(part.get("facts", part), sort_keys=True))
     out.insert(1, "What you remember, oldest first:\n" + render_memory(events))
-    out.append("Actions:\n" + "\n".join(f"- {a.name}: {a.description}" for a in request.actions))
+    if request.behaviors:
+        out.append("Your body is doing: " + (request.running_behavior or "nothing"))
+    offers = [*request.behaviors, *request.actions]
+    out.append("Actions:\n" + "\n".join(f"- {a.name}: {a.description}" for a in offers))
     return "\n\n".join(out)
 
 
@@ -106,13 +122,8 @@ class ClaudeCodeMind(Mind):
 
     async def decide(self, request: Decide) -> tuple[IntentBody, Usage]:
         answer, usage = await self._run(render_prompt(request, self.memory), answer_schema(request))
-        choice = answer.get("choice") or {}
-        say = answer.get("say")
-        note = answer.get("note")
-        note = note.strip()[:500] if isinstance(note, str) and note.strip() else None
-        speech = say.strip()[:280] if isinstance(say, str) and say.strip() else None
         log.info("%s: %s", self.actor_id, json.dumps(answer, sort_keys=True))
-        return IntentBody(action=str(choice.get("action", "")), args=choice.get("args") or {}, speech=speech, note=note), usage
+        return to_intent(answer, request), usage
 
     async def _run(self, prompt: str, schema: dict[str, Any]) -> tuple[dict[str, Any], Usage]:
         cmd = [

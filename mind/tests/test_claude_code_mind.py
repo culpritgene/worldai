@@ -8,7 +8,7 @@ import pytest
 from worldai_mind import protocol as p
 from worldai_mind.memory import read_log
 from worldai_mind.minds import ClaudeCodeMind, make_mind
-from worldai_mind.minds.claude_code import answer_schema, parse_result, render_memory
+from worldai_mind.minds.claude_code import answer_schema, parse_result, render_memory, render_prompt, to_intent
 from worldai_mind.server import Session
 
 FAKE = str(Path(__file__).with_name("fake_claude.py"))
@@ -64,6 +64,18 @@ def test_answer_schema_accepts_only_offered_actions():
     jsonschema.validate({"choice": {"action": "watch", "args": {}}, "say": "hi"}, schema)
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate({"choice": {"action": "swing", "args": {}}}, schema)
+
+
+def test_a_behaviour_is_offered_and_started():
+    walk = p.ActionSpec(name="go_to", description="walk", args={"type": "object"})
+    request = REQUEST.model_copy(update={"behaviors": [walk], "running_behavior": "go_to"})
+    jsonschema.validate({"choice": {"action": "go_to", "args": {"target": "cup"}}}, answer_schema(request))
+    prompt = render_prompt(request, [])
+    assert "- go_to: walk" in prompt and "Your body is doing: go_to" in prompt
+    started = to_intent({"choice": {"action": "go_to", "args": {"target": "cup"}}}, request)
+    assert (started.kind, started.op, started.args) == ("directive", "start", {"target": "cup"})
+    acted = to_intent({"choice": {"action": "watch", "args": {}}, "say": " "}, request)
+    assert acted.kind is None and acted.speech is None  # an action is the default kind
 
 
 def test_result_without_an_answer_is_an_error():

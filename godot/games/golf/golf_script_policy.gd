@@ -1,26 +1,38 @@
 class_name GolfScriptPolicy
 extends RefCounted
-## Golf without a model: a competent golfer and a mild-mannered world. They play
-## in tests, and stand in when a mind cannot be reached.
+## Golf without a model: a competent golfer and a world that mostly lets people
+## play. They play in tests, and stand in when a mind cannot be reached.
 
 
 static func golfer(rules: GolfRules, runner: WaiMatchRunner) -> WaiScriptController:
 	return WaiScriptController.make(func(r: WaiDecisionRequest) -> WaiIntent:
-		return choose_swing(rules, r.actor_id, runner.state))
+		if r.running_behavior == "" and rules.owes_shot(runner.state, r.actor_id):
+			return WaiIntent.start("play_shot", choose_swing(rules, r.actor_id, runner.state))
+		return answer(runner))
 
 
 static func world(runner: WaiMatchRunner) -> WaiScriptController:
-	return WaiScriptController.make(func(_r: WaiDecisionRequest) -> WaiIntent:
-		return choose_change(runner.state))
+	return WaiScriptController.make(func(r: WaiDecisionRequest) -> WaiIntent:
+		return choose_change(runner.state) if "shape_world" in r.action_names() else WaiIntent.make("watch"))
+
+
+## Return a gesture with a gesture, and words with a wave.
+static func answer(runner: WaiMatchRunner) -> WaiIntent:
+	for i in range(runner.event_log.events.size() - 1, maxi(-1, runner.event_log.events.size() - 12), -1):
+		var e := runner.event_log.events[i]
+		if e.type == "golf.gestured":
+			return WaiIntent.make("gesture", {"gesture": e.payload["gesture"]})
+		if e.type == "actor.said":
+			return WaiIntent.make("gesture", {"gesture": "wave"})
+	return WaiIntent.make("keep_quiet")
 
 
 ## Rehearse a handful of swings and take the one that ends best.
-static func choose_swing(rules: GolfRules, id: String, state: WaiWorldState) -> WaiIntent:
+static func choose_swing(rules: GolfRules, id: String, state: WaiWorldState) -> Dictionary:
 	var ground := rules.course(state)
 	var chart := rules.chart(state)
 	var env := rules.env(state, id)
-	var ball: Dictionary = state.data["balls"][id]
-	var at := Vector2(ball["at"][0], ball["at"][1])
+	var at := GolfRules.ball_at(state, id)
 	var d := at.distance_to(ground.cup)
 	var lie := ground.surface(at.x, at.y)
 	var give: float = GolfCourse.SURFACE[lie]["power"]
@@ -48,27 +60,14 @@ static func choose_swing(rules: GolfRules, id: String, state: WaiWorldState) -> 
 		if cost < best_cost:
 			best_cost = cost
 			best = t
-	return WaiIntent.make("swing", best)
+	return best
 
 
-## Small, varied, harmless changes that depend only on the hole and round.
+## One change every third hole, chosen by the hole only.
 static func choose_change(state: WaiWorldState) -> WaiIntent:
-	var s := state.data
-	var turn: int = int(s["hole"]) * 3 + int(s["round"])
-	var cup := Vector2(s["layout"]["cup"][0], s["layout"]["cup"][1])
-	var changes: Array = []
-	var line := ""
-	match turn % 5:
-		1:
-			changes = [{"op": "wind", "speed": 3 + turn % 4, "toward_deg": (turn * 67) % 360 - 180}]
-			line = "The wind turns."
-		2:
-			changes = [{"op": "place", "object": "bumper", "along": cup.x + 9.0, "right": cup.y + 5.0, "size": 2.0}]
-			line = "Something round and springy grows behind the cup."
-		3:
-			changes = [{"op": "raise", "along": cup.x * 0.55, "right": -12.0, "radius": 22.0, "height": 5.0}]
-			line = "A hill rises by the fairway."
-		4:
-			changes = [{"op": "paint", "surface": "ice", "along": cup.x - 24.0, "right": cup.y + 8.0, "radius": 7.0}]
-			line = "A cold patch spreads short of the green."
-	return WaiIntent.make("shape_world", {"changes": changes}, line) if not changes.is_empty() else WaiIntent.make("watch")
+	var next: int = int(state.data["hole"]) + 1
+	match next % 9:
+		2: return WaiIntent.make("shape_world", {"changes": [{"op": "wind", "speed": 7, "toward_deg": 90}]}, "The wind has other plans for this one.")
+		5: return WaiIntent.make("shape_world", {"changes": [{"op": "raise", "along": 70, "right": 0, "radius": 20, "height": 5}]}, "A hill. Go over it or around it.")
+		8: return WaiIntent.make("shape_world", {"changes": [{"op": "physics", "what": "gravity", "value": 0.5}]}, "You will feel lighter here.")
+	return WaiIntent.make("watch")

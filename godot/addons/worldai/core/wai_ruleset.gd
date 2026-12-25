@@ -73,7 +73,14 @@ func wakes(actor_id: String, event: WaiEvent) -> bool:
 	return false
 
 
+## Real-time: when an actor is first asked. INF = not before something wakes it
+## (a person's actor, say, which nobody asks).
+func first_wake_s(_actor_id: String) -> float:
+	return 0.0
+
+
 ## Real-time: seconds until an actor that set no wake_after_ms is asked again.
+## INF = only when something wakes it.
 func default_wake_s() -> float:
 	return 10.0
 

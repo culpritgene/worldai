@@ -88,7 +88,7 @@ func apply(intent: WaiIntent) -> void:
 			current = _new(intent.action)
 			current.args = intent.args
 			_limits = {
-				"timeout_s": minf(float(intent.limits.get("timeout_s", DEFAULT_TIMEOUT_S)), MAX_TIMEOUT_S),
+				"timeout_s": minf(float(intent.limits["timeout_s"]), MAX_TIMEOUT_S) if intent.limits.has("timeout_s") else current.default_timeout_s(),
 				"max_distance_m": float(intent.limits.get("max_distance_m", INF)),
 			}
 			_elapsed = 0.0

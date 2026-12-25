@@ -1,15 +1,17 @@
 class_name GolfMatch
 extends RefCounted
-## Wires a match from a config: rules, runner, actors and their controllers.
-## The game scene and the tests both start here.
+## Wires a match from a config: rules, runner, actors, their bodies and their
+## controllers. The game scene and the tests both start here.
 
 const CONFIG_PATH := "res://games/golf/match_config.json"
 
 var config: Dictionary
 var rules := GolfRules.new()
 var runner := WaiMatchRunner.new()
+var places := GolfPlaces.new()
+var director := GolfDirector.new()
 var client: WaiMindClient
-var human: GolfHumanController
+var human := ""              # actor played by the person, if any
 var guards: Dictionary = {}  # actor_id -> WaiGuardedController
 var minds: Dictionary = {}   # actor_id -> mind spec
 
@@ -29,6 +31,7 @@ static func build(parent: Node, p_config: Dictionary, mind_url: String = "", tok
 	m.runner.ruleset = m.rules
 	m.runner.configure(shared)
 	m.rules.config = game
+	m.rules.bodies = m.places
 	parent.add_child(m.runner)
 	if mind_url != "":
 		m.client = WaiMindClient.new()
@@ -36,27 +39,45 @@ static func build(parent: Node, p_config: Dictionary, mind_url: String = "", tok
 		parent.add_child(m.client)
 		m.client.connect_to_service(mind_url, token, "golf")
 	for a: Dictionary in p_config["actors"]:
-		var id: String = a["id"]
-		var role: WaiRole = shared.roles[a["role"]]
-		if a["role"] == GolfRules.WORLD:
-			m.rules.world_id = id
-			m.rules.world_power = role.power
-		else:
-			m.rules.golfers.append(id)
-			if a["controller"] != "human":
-				m.rules.ai_golfers.append(id)
-		var own: Dictionary = game.get("actors", {}).get(id, {})
-		if own.has("persona"):
-			m.rules.personas[id] = own["persona"]
-		m.runner.add_actor(WaiActor.make(id, role, m._controller(a, own)))
+		m._add(a, shared.roles[a["role"]], game.get("actors", {}).get(a["id"], {}))
+	m.director.runner = m.runner
+	m.director.rules = m.rules
+	m.director.places = m.places
+	parent.add_child(m.director)
+	m.director.start()
 	return m
+
+
+func _add(a: Dictionary, role: WaiRole, own: Dictionary) -> void:
+	var id: String = a["id"]
+	if own.has("persona"):
+		rules.personas[id] = own["persona"]
+	var actor := WaiActor.make(id, role, null)
+	if a["role"] == GolfRules.WORLD:
+		rules.world_id = id
+		rules.world_power = role.power
+	else:
+		rules.golfers.append(id)
+		var body := GolfBody.new()
+		body.golfer_id = id
+		body.name = "Body_" + id
+		runner.add_child(body)
+		places.bodies[id] = body
+		actor.behaviors = WaiBehaviorHost.make(id, body, places)
+		actor.behaviors.progress_interval_s = 0.0
+		actor.behaviors.register(func() -> WaiBehavior: return GolfPlayShot.make(rules, runner.state))
+		actor.behaviors.register(func() -> WaiBehavior: return WaiGoTo3D.new())
+		if a["controller"] == "human":
+			human = id
+		else:
+			rules.ai_golfers.append(id)
+	if a["controller"] != "human":
+		actor.set_controller(_controller(a, own))
+	runner.add_actor(actor)
 
 
 func _controller(a: Dictionary, own: Dictionary) -> WaiController:
 	var script := GolfScriptPolicy.world(runner) if a["role"] == GolfRules.WORLD else GolfScriptPolicy.golfer(rules, runner)
-	if a["controller"] == "human":
-		human = GolfHumanController.new()
-		return human
 	if a["controller"] != "llm" or client == null:
 		return script
 	var hold: bool = own.get("if_unreachable", "stand_in") == "hold"
@@ -75,7 +96,13 @@ func _on_availability(id: String, state: String, reason: String) -> void:
 		runner.commit(WaiEvent.make("actor.unreachable", {"controller": "llm", "reason": reason, "meanwhile": state}, id))
 
 
+## Something the person does. Returns "" or why it was refused.
+func act(action: String, args: Dictionary = {}, speech: String = "") -> String:
+	return runner.submit(WaiIntent.make(action, args, speech), human, "human")
+
+
 func dispose() -> void:
+	director.queue_free()
 	if client:
 		client.queue_free()
 	runner.queue_free()

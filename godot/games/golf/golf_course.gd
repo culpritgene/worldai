@@ -1,18 +1,17 @@
 class_name GolfCourse
 extends RefCounted
-## One hole as geometry: ground height and surface anywhere, built from the
-## hole's data in the world state. Physics and rendering both read this, so what
-## you see is what the ball hits.
+## The whole course as geometry: ground height and surface anywhere, built from
+## the layout in the world state. Physics, walking and rendering all read this,
+## so what you see is what the ball hits and what feet stand on.
 ##
-## Course coordinates are metres: `along` runs from the tee towards where the
-## cup first was, `right` is to the right of that line. In 3D that is
-## Vector3(right, height, -along).
+## Map coordinates are metres: (along, right), which in 3D is
+## Vector3(right, height, -along). Each hole also has its own frame, used when
+## talking to the World and to its laws: along runs from the tee (0) to where
+## the cup first was, right is to the right of that line.
 
 const CELL := 2.0
-const HALF_WIDTH := 60.0
-const BACK := 24.0
-const BEYOND := 40.0
-const TEE_RADIUS := 4.0
+const TEE_RADIUS := 3.5
+const BUCKET := 24.0
 const SURFACES: PackedStringArray = ["rough", "fairway", "green", "sand", "water", "ice", "rubber", "tee"]
 const OBJECTS: PackedStringArray = ["tree", "rock", "wall", "bumper"]
 ## grip: rolling friction. bounce: speed kept against the ground. slide: speed kept along it.
@@ -28,41 +27,97 @@ const SURFACE := {
 	"tee": {"grip": 0.22, "bounce": 0.30, "slide": 0.62, "power": 1.0},
 }
 
+var layout: Dictionary
+var low: Vector2   # corners of the map
+var high: Vector2
+## The hole in play.
 var hole: Dictionary
-var length: float
+var tee: Vector2
 var cup: Vector2
+var axis: float    # direction of the hole's own frame
 var paints: Array[Dictionary] = []   # in the order they were laid; later wins
 var objects: Array[Dictionary] = []
 var columns: int
 var rows: int
 var _heights := PackedFloat32Array()
+var _buckets: Dictionary = {}        # Vector2i -> Array of objects that may touch that square
+var _areas: Array[Dictionary] = []   # per hole: bounding circle and shapes, ready for lookups
 
 
-static func build(p_hole: Dictionary) -> GolfCourse:
+static func build(p_layout: Dictionary, hole_index: int = 0) -> GolfCourse:
 	var c := GolfCourse.new()
-	c.hole = p_hole
-	c.length = p_hole["length"]
-	c.cup = Vector2(p_hole["cup"][0], p_hole["cup"][1])
-	for f: Dictionary in p_hole["features"]:
+	c.layout = p_layout
+	c.low = Vector2(p_layout["low"][0], p_layout["low"][1])
+	c.high = Vector2(p_layout["high"][0], p_layout["high"][1])
+	for h: Dictionary in p_layout["holes"]:
+		var line := PackedVector2Array()
+		for p: Array in h["fairway"]:
+			line.append(_v(p))
+		var a := _v(h["tee"])
+		var b := _v(h["green"])
+		c._areas.append({"tee": a, "green": b, "green_radius": float(h["green_radius"]), "line": line, "half": float(h["fairway_half_width"]),
+			"centre": (a + b) * 0.5, "reach": a.distance_to(b) * 0.5 + 45.0})
+	for f: Dictionary in p_layout["features"]:
 		if f["op"] == "paint":
 			c.paints.append(f)
 		elif f["op"] == "place":
 			c.objects.append(f)
+			c._bucket(f)
 	c._build_heights()
+	c.set_hole(hole_index)
 	return c
 
 
-static func to_3d(along: float, height: float, right: float) -> Vector3:
-	return Vector3(right, height, -along)
+## Flat fairway without any hazard, for club charts and tests: tee at 0, cup straight ahead.
+static func flat(length: float, green_radius: float = 1.0) -> GolfCourse:
+	return build({"low": [-20.0, -60.0], "high": [length + 60.0, 60.0], "land_seed": 1, "relief": 0.0, "features": [], "holes": [
+		{"par": 3, "tee": [0.0, 0.0], "cup": [length, 0.0], "green": [length, 0.0], "green_radius": green_radius, "green_tilt": 0.0,
+			"fairway": [[-10.0, 0.0], [length + 40.0, 0.0]], "fairway_half_width": 55.0}]})
+
+
+func set_hole(index: int) -> void:
+	hole = layout["holes"][index]
+	tee = _v(hole["tee"])
+	cup = _v(hole["cup"])
+	axis = (_v(hole["green"]) - tee).angle()
+
+
+func green_centre() -> Vector2:
+	return _v(hole["green"])
+
+
+static func _v(a: Array) -> Vector2:
+	return Vector2(a[0], a[1])
+
+
+static func to_3d(along: float, height_m: float, right: float) -> Vector3:
+	return Vector3(right, height_m, -along)
+
+
+static func to_map(p: Vector3) -> Vector2:
+	return Vector2(-p.z, p.x)
+
+
+func on_ground(p: Vector2) -> Vector3:
+	return Vector3(p.y, height(p.x, p.y), -p.x)
+
+
+## From the hole's own frame to the map, and back.
+func from_hole(p: Vector2) -> Vector2:
+	return tee + p.rotated(axis)
+
+
+func to_hole(p: Vector2) -> Vector2:
+	return (p - tee).rotated(-axis)
 
 
 func inside(along: float, right: float) -> bool:
-	return along >= -BACK and along <= length + BEYOND and absf(right) <= HALF_WIDTH
+	return along >= low.x and along <= high.x and right >= low.y and right <= high.y
 
 
 func height(along: float, right: float) -> float:
-	var x := clampf((along + BACK) / CELL, 0.0, rows - 1.001)
-	var y := clampf((right + HALF_WIDTH) / CELL, 0.0, columns - 1.001)
+	var x := clampf((along - low.x) / CELL, 0.0, rows - 1.001)
+	var y := clampf((right - low.y) / CELL, 0.0, columns - 1.001)
 	var i := int(x)
 	var j := int(y)
 	var fx := x - i
@@ -81,79 +136,126 @@ func surface(along: float, right: float) -> String:
 	var p := Vector2(along, right)
 	for i in range(paints.size() - 1, -1, -1):
 		var f := paints[i]
-		if p.distance_squared_to(Vector2(f["along"], f["right"])) <= f["radius"] * f["radius"]:
+		var dx: float = along - f["along"]
+		var dy: float = right - f["right"]
+		if dx * dx + dy * dy <= f["radius"] * f["radius"]:
 			return f["surface"]
-	if p.distance_to(green_centre()) <= hole["green_radius"]:
-		return "green"
-	if p.length() <= TEE_RADIUS:
-		return "tee"
-	if fairway_distance(p) <= hole["fairway_half_width"]:
-		return "fairway"
-	return "rough"
+	var found := "rough"
+	for a in _areas:
+		if p.distance_to(a["centre"]) > a["reach"]:
+			continue
+		if p.distance_to(a["green"]) <= a["green_radius"]:
+			return "green"
+		if p.distance_to(a["tee"]) <= TEE_RADIUS:
+			return "tee"
+		if found == "rough" and line_distance(a["line"], p) <= a["half"]:
+			found = "fairway"
+	return found
 
 
-func green_centre() -> Vector2:
-	return Vector2(hole["green"][0], hole["green"][1])
-
-
-## Distance to the fairway's centre line (a polyline that starts beyond the tee).
-func fairway_distance(p: Vector2) -> float:
-	var line: Array = hole["fairway"]
+static func line_distance(line: PackedVector2Array, p: Vector2) -> float:
 	var best := INF
 	for i in line.size() - 1:
-		var a := Vector2(line[i][0], line[i][1])
-		var b := Vector2(line[i + 1][0], line[i + 1][1])
-		best = minf(best, p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b)))
+		best = minf(best, p.distance_to(Geometry2D.get_closest_point_to_segment(p, line[i], line[i + 1])))
 	return best
 
 
+## Objects that could be within a few metres of this point.
+func objects_near(along: float, right: float) -> Array:
+	return _buckets.get(Vector2i(floori(along / BUCKET), floori(right / BUCKET)), [])
+
+
+func _bucket(o: Dictionary) -> void:
+	var r := reach_of(o) + 1.0
+	for i in range(floori((o["along"] - r) / BUCKET), floori((o["along"] + r) / BUCKET) + 1):
+		for j in range(floori((o["right"] - r) / BUCKET), floori((o["right"] + r) / BUCKET) + 1):
+			_buckets.get_or_add(Vector2i(i, j), []).append(o)
+
+
+## How far from its centre an object can touch something.
+static func reach_of(o: Dictionary) -> float:
+	match o["object"]:
+		"tree": return float(o["size"]) * 0.32
+		"wall": return float(o["size"]) * 0.5 + 0.4
+	return float(o["size"])
+
+
+## Can a person stand here?
+func walkable(p: Vector2) -> bool:
+	if not inside(p.x, p.y) or surface(p.x, p.y) == "water":
+		return false
+	for o: Dictionary in objects_near(p.x, p.y):
+		var d := p - Vector2(o["along"], o["right"])
+		match o["object"]:
+			"tree":
+				if d.length() < float(o["size"]) * 0.05 + 0.4:
+					return false
+			"wall":
+				var t := d.rotated(-deg_to_rad(o.get("angle_deg", 0.0)))
+				if absf(t.y) < float(o["size"]) * 0.5 + 0.4 and absf(t.x) < 0.8:
+					return false
+			_:
+				if d.length() < float(o["size"]) + 0.4:
+					return false
+	return true
+
+
 func cell_position(i: int, j: int) -> Vector2:
-	return Vector2(i * CELL - BACK, j * CELL - HALF_WIDTH)
+	return Vector2(i * CELL + low.x, j * CELL + low.y)
 
 
 func cell_height(i: int, j: int) -> float:
 	return _heights[clampi(i, 0, rows - 1) * columns + clampi(j, 0, columns - 1)]
 
 
-## Order matters: rolling land, then level tee and green, then what the world
+## Order matters: rolling land, then level tees and greens, then what the World
 ## raised or lowered, then ponds, which are always level.
 func _build_heights() -> void:
-	rows = int((length + BACK + BEYOND) / CELL) + 1
-	columns = int(2.0 * HALF_WIDTH / CELL) + 1
+	rows = int((high.x - low.x) / CELL) + 1
+	columns = int((high.y - low.y) / CELL) + 1
 	_heights.resize(rows * columns)
-	var noise := FastNoiseLite.new()
-	noise.seed = int(hole["land_seed"])
-	noise.frequency = 0.011
-	noise.fractal_octaves = 2
-	var relief: float = hole["relief"]
-	var green := green_centre()
-	var green_h := noise.get_noise_2dv(green) * relief
-	var tee_h := noise.get_noise_2d(0, 0) * relief + 0.6
-	var moves: Array[Dictionary] = []
-	for f: Dictionary in hole["features"]:
-		if f["op"] == "raise":
-			moves.append(f)
-	for i in rows:
-		for j in columns:
-			var p := cell_position(i, j)
-			var h := noise.get_noise_2dv(p) * relief
-			var tilt := (p.x - green.x) * 0.012 + (p.y - green.y) * float(hole["green_tilt"])
-			h = lerpf(green_h + tilt, h, smoothstep(hole["green_radius"] + 2.0, hole["green_radius"] + 14.0, p.distance_to(green)))
-			h = lerpf(tee_h, h, smoothstep(TEE_RADIUS + 1.0, TEE_RADIUS + 9.0, p.length()))
-			for f in moves:
-				var d := p.distance_to(Vector2(f["along"], f["right"])) / float(f["radius"])
-				if d < 1.0:
-					h += float(f["height"]) * (0.5 + 0.5 * cos(d * PI))
-			_heights[i * columns + j] = h
-	for f in paints:
-		if f["surface"] != "water":
-			continue
-		var centre := Vector2(f["along"], f["right"])
-		var r: float = f["radius"]
-		var level := height(f["along"], f["right"])
+	var relief: float = layout["relief"]
+	if relief <= 0.0:
+		_heights.fill(0.0)
+	else:
+		var noise := FastNoiseLite.new()
+		noise.seed = int(layout["land_seed"])
+		noise.frequency = 0.009
+		noise.fractal_octaves = 2
 		for i in rows:
 			for j in columns:
-				var d := cell_position(i, j).distance_to(centre)
-				if d < r + 8.0:
-					var k := i * columns + j
-					_heights[k] = lerpf(level - 0.5, _heights[k], smoothstep(r - 2.0, r + 8.0, d))
+				_heights[i * columns + j] = noise.get_noise_2d(i * CELL + low.x, j * CELL + low.y) * relief
+	for h: Dictionary in layout["holes"]:
+		var green := _v(h["green"])
+		var level := height(green.x, green.y)
+		var tilt: float = h["green_tilt"]
+		var r: float = h["green_radius"]
+		_blend(green, r + 2.0, r + 14.0, func(p: Vector2) -> float: return level + (p.x - green.x) * tilt * 0.6 + (p.y - green.y) * tilt)
+		var t := _v(h["tee"])
+		var tee_level := height(t.x, t.y) + 0.5
+		_blend(t, TEE_RADIUS + 1.0, TEE_RADIUS + 9.0, func(_p: Vector2) -> float: return tee_level)
+	for f: Dictionary in layout["features"]:
+		if f["op"] == "raise":
+			var c := Vector2(f["along"], f["right"])
+			_around(c, f["radius"], func(k: int, _p: Vector2, d: float) -> void:
+				if d < f["radius"]:
+					_heights[k] += float(f["height"]) * (0.5 + 0.5 * cos(d / float(f["radius"]) * PI)))
+	for f in paints:
+		if f["surface"] == "water":
+			var c := Vector2(f["along"], f["right"])
+			var level := height(c.x, c.y) - 0.5
+			_blend(c, maxf(f["radius"] - 2.0, 0.5), f["radius"] + 8.0, func(_p: Vector2) -> float: return level)
+
+
+func _around(centre: Vector2, radius: float, change: Callable) -> void:
+	for i in range(maxi(0, floori((centre.x - radius - low.x) / CELL)), mini(rows - 1, ceili((centre.x + radius - low.x) / CELL)) + 1):
+		for j in range(maxi(0, floori((centre.y - radius - low.y) / CELL)), mini(columns - 1, ceili((centre.y + radius - low.y) / CELL)) + 1):
+			var p := cell_position(i, j)
+			change.call(i * columns + j, p, p.distance_to(centre))
+
+
+## Ground takes the height want(p) within `inner`, and eases back to what it was at `outer`.
+func _blend(centre: Vector2, inner: float, outer: float, want: Callable) -> void:
+	_around(centre, outer, func(k: int, p: Vector2, d: float) -> void:
+		if d < outer:
+			_heights[k] = lerpf(want.call(p), _heights[k], smoothstep(inner, outer, d)))

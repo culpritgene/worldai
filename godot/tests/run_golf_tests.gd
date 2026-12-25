@@ -1,7 +1,8 @@
 extends SceneTree
 ## Headless tests for the golf game:
-##   godot --headless --path godot -s tests/run_golf_tests.gd
+##   godot --headless --fixed-fps 60 --path godot -s tests/run_golf_tests.gd
 ## With WAI_MIND_URL and WAI_MIND_TOKEN set, also plays a match through the mind service.
+## WAI_TEST=turns runs only the tests with that in their name.
 
 var _failures: Array[String] = []
 var _count := 0
@@ -12,14 +13,15 @@ func _initialize() -> void:
 
 
 func _run_all() -> void:
-	_test_clubs()
-	_test_law_sandbox()
-	_test_laws_change_flight()
-	await _test_scripted_match()
-	await _test_world_changes_are_judged()
-	await _test_world_may_not_sleep()
-	await _test_world_power_limits_its_changes()
-	await _test_guard_covers_a_lost_world()
+	var tests: Array[Callable] = [
+		_test_clubs, _test_law_sandbox, _test_laws_change_flight, _test_scripted_match, _test_every_ball_can_be_reached,
+		_test_turns_and_company, _test_world_changes_are_judged, _test_world_acts_between_holes_only,
+		_test_idle_minds_do_not_stall_the_match, _test_world_power_limits_its_changes, _test_guard_covers_a_lost_world,
+	]
+	var only := OS.get_environment("WAI_TEST")
+	for t in tests:
+		if only == "" or only in t.get_method():
+			await t.call()
 	if OS.get_environment("WAI_MIND_URL") != "":
 		await _test_mind_service()
 	print("%d checks, %d failed" % [_count, _failures.size()])
@@ -81,8 +83,7 @@ func _test_law_sandbox() -> void:
 
 
 func _flat() -> GolfCourse:
-	return GolfCourse.build({"length": 200.0, "cup": [200.0, 0.0], "green": [200.0, 0.0], "green_radius": 10.0, "green_tilt": 0.0,
-		"fairway": [[0.0, 0.0], [200.0, 0.0]], "fairway_half_width": 50.0, "land_seed": 1, "relief": 0.0, "features": []})
+	return GolfCourse.flat(200.0, 10.0)
 
 
 func _env(laws: Array = []) -> Dictionary:
@@ -106,53 +107,138 @@ func _test_laws_change_flight() -> void:
 	print("pass  laws change flight; putts drop")
 
 
+## Everyone walks fast, so tests stay short.
+func _build(changes: Dictionary = {}, power: String = "code") -> GolfMatch:
+	var c := _config(changes)
+	c["roles"]["world"]["power"] = power
+	var m := GolfMatch.build(root, c)
+	for b: GolfBody in m.places.bodies.values():
+		b.max_speed = 25.0
+	return m
+
+
+func _until(m: GolfMatch, done: Callable, what: String, seconds: float = 400.0) -> void:
+	while not done.call():
+		if m.runner.sim_time > seconds or m.runner.state.data.get("over", false):
+			_check(done.call(), "waited in vain for: " + what)
+			return
+		await physics_frame
+
+
+## A golfer who plays by hand from the test, like the person at the keyboard.
+func _by_hand(m: GolfMatch) -> void:
+	(m.runner.actors["you"] as WaiActor).set_controller(null)
+	m.rules.ai_golfers.remove_at(m.rules.ai_golfers.find("you"))
+	m.human = "you"
+
+
 func _test_scripted_match() -> void:
-	var m := GolfMatch.build(root, _config())
+	var m := _build({"holes": 9})
 	var path := OS.get_environment("WAI_RUNS_DIR")
 	path = (path if path != "" else OS.get_user_data_dir()) + "/golf_scripted.jsonl"
 	m.runner.event_log.open(path)
 	var t0 := Time.get_ticks_msec()
-	var result: Dictionary = await m.runner.run_match()
-	_check(result["card"].size() == 3 and not result["winners"].is_empty(), "three holes and a winner: %s" % [result])
-	_check(_events(m, "intent.rejected").is_empty(), "no scripted intent was rejected")
+	var swung_away: Array = []
+	m.runner.event_committed.connect(func(e: WaiEvent) -> void:
+		if e.type == "golf.shot":
+			var from := Vector2(e.payload["from"][0], e.payload["from"][1])
+			if m.places.bodies[e.actor].at().distance_to(from) > GolfRules.BALL_REACH:
+				swung_away.append(e.payload["from"]))
+	m.runner.run_match()
+	while not m.runner.state.data.get("over", false) and m.runner.sim_time < 2400.0:
+		await physics_frame
+	await physics_frame
+	var result := m.rules.result(m.runner.state)
+	_check(result["card"].size() == 9 and not result["winners"].is_empty(), "nine holes and a winner: %s" % [result])
+	_check(_events(m, "intent.rejected").is_empty(), "no scripted intent was rejected: %s" % [_events(m, "intent.rejected").map(func(e: WaiEvent) -> Dictionary: return e.payload)])
+	_check(_events(m, "behavior.failed").is_empty(), "every walk arrived: %s" % [_events(m, "behavior.failed").map(func(e: WaiEvent) -> Dictionary: return e.payload)])
+	_check(swung_away.is_empty(), "nobody hits a ball from afar")
 	_check(_events(m, "golf.change_refused").is_empty(), "no scripted change was refused: %s" % [_events(m, "golf.change_refused").map(func(e: WaiEvent) -> Dictionary: return e.payload)])
-	_check(result["totals"].values().all(func(n: Variant) -> bool: return int(n) < 24), "scripted golfers hole out in reasonable time: %s" % [result["totals"]])
+	_check(result["totals"].values().all(func(n: Variant) -> bool: return int(n) < 60), "scripted golfers hole out in reasonable time: %s" % [result["totals"]])
+	_check(_events(m, "golf.changed").size() == 3, "the scripted World leaves most holes alone")
 	var back := WaiEventLog.load_jsonl(path)
 	var rebuilt := WaiReplay.rebuild(GolfRules.new(), back)
 	_check(rebuilt.fingerprint() == m.runner.state.fingerprint(), "the log file alone rebuilds the match")
-	print("pass  scripted match %s in %d ms, log %d KB" % [result["card"], Time.get_ticks_msec() - t0, FileAccess.get_file_as_bytes(path).size() / 1024])
+	print("pass  scripted match %s, %d s of play in %d ms, log %d KB" % [result["totals"], m.runner.sim_time, Time.get_ticks_msec() - t0, FileAccess.get_file_as_bytes(path).size() / 1024])
 	m.dispose()
 
 
-## Let the world play one list of changes on its first turn, then stop there.
-func _world_turn(changes: Array, power: String = "code") -> GolfMatch:
-	var c := _config({"holes": 1, "changes_per_turn": 20, "quiet_rounds_allowed": 99})
-	c["roles"]["world"]["power"] = power
-	var m := GolfMatch.build(root, c)
-	var first := [true]
-	(m.runner.actors["world"] as WaiActor).set_controller(WaiScriptController.make(func(_r: WaiDecisionRequest) -> WaiIntent:
-		if first[0]:
-			first[0] = false
-			return WaiIntent.make("shape_world", {"changes": changes})
-		return WaiIntent.make("watch")))
-	await m.runner.run_match()
+func _test_every_ball_can_be_reached() -> void:
+	var m := _build()
+	m.runner.run_match()
+	await _until(m, func() -> bool: return not m.runner.state.data.is_empty(), "set-up")
+	var c := m.places.course
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var stuck: Array = []
+	for i in 150:
+		var a := Vector2(rng.randf_range(c.low.x + 5, c.high.x - 5), rng.randf_range(c.low.y + 5, c.high.y - 5))
+		if not c.walkable(a):
+			continue
+		var p := m.places.path(c.on_ground(c.tee), c.on_ground(a))
+		if GolfCourse.to_map(p[-1]).distance_to(a) > 0.1:
+			stuck.append(a)
+	_check(stuck.is_empty(), "every open spot can be walked to: %s" % [stuck])
+	print("pass  every spot on the course can be walked to")
+	m.dispose()
+
+
+func _test_turns_and_company() -> void:
+	var m := _build({"holes": 2})
+	_by_hand(m)
+	m.runner.run_match()
+	var data := func() -> Dictionary: return m.runner.state.data
+	await _until(m, func() -> bool: return data.call().get("phase") == "play", "the first hole")
+	_check(m.act("swing", {"club": "wedge", "aim_deg": 0.0, "power": 0.5}) == "you must stand at your ball", "a swing needs the golfer at the ball")
+	var you: GolfBody = m.places.bodies["you"]
+	var birdie: GolfBody = m.places.bodies["birdie"]
+	_check(m.rules.turn(m.runner.state) == "you", "the first golfer has the first tee")
+	_check(m.act("shape_world", {"changes": []}) != "", "a golfer cannot shape the world")
+	_check(m.act("concede") != "", "no putt to concede yet")
+	_check(m.act("gesture", {"gesture": "high_five"}) == "" or you.at().distance_to(birdie.at()) > 3.5, "a high five needs company")
+	await _until(m, func() -> bool: return (m.runner.actors["birdie"] as WaiActor).behaviors.running() == "play_shot", "Birdie heads for the ball")
+	_check(m.act("gesture", {"gesture": "wave"}) == "", "waving is allowed")
+	await _until(m, func() -> bool: return _events(m, "golf.gestured").any(func(e: WaiEvent) -> bool: return e.actor == "birdie"), "Birdie waves back", 20.0)
+	you.address(GolfRules.ball_at(m.runner.state, "you"), 0.0)
+	_check(m.act("swing", {"club": "wedge", "aim_deg": 0.0, "power": 0.3}) == "", "you may play on your turn")
+	_check(m.act("swing", {"club": "wedge", "aim_deg": 0.0, "power": 0.3}) == "not your turn", "one ball at a time")
+	await _until(m, func() -> bool: return _events(m, "golf.shot").size() >= 2, "Birdie's tee shot")
+	_check(_events(m, "golf.shot")[1].actor == "birdie", "Birdie plays after you")
+	await _until(m, func() -> bool: return m.rules.turn(m.runner.state) == "you" and _events(m, "golf.ball_at_rest").size() >= 2, "your turn: you are further away")
+	# Put Birdie's ball by the cup and give the putt away.
+	var cup := m.places.course.cup
+	data.call()["balls"]["birdie"]["at"] = [cup.x + 1.0, cup.y]
+	var before: int = data.call()["balls"]["birdie"]["strokes"]
+	_check(m.act("concede") == "", "a short putt can be conceded")
+	_check(data.call()["balls"]["birdie"]["done"] and data.call()["balls"]["birdie"]["strokes"] == before + 1, "it counts as one stroke")
+	print("pass  turns, gestures and conceded putts")
+	m.dispose()
+
+
+## A match whose World makes these changes in the first break; returns once it did.
+func _world_break(changes: Array, power: String = "code") -> GolfMatch:
+	var m := _build({"holes": 2, "changes_per_break": 20}, power)
+	(m.runner.actors["world"] as WaiActor).set_controller(WaiScriptController.make(func(r: WaiDecisionRequest) -> WaiIntent:
+		return WaiIntent.make("shape_world", {"changes": changes}) if "shape_world" in r.action_names() else WaiIntent.make("watch")))
+	m.runner.run_match()
+	await _until(m, func() -> bool: return _events(m, "golf.world_acted").size() >= 2, "the World's break")
 	return m
 
 
 func _test_world_changes_are_judged() -> void:
-	var m := await _world_turn([
+	var m := await _world_break([
 		{"op": "raise", "along": 60, "right": 0, "radius": 20, "height": 500},
-		{"op": "paint", "surface": "water", "along": 150, "right": 0, "radius": 10},
+		{"op": "paint", "surface": "water", "along": 178, "right": 0, "radius": 10},
 		{"op": "paint", "surface": "lava", "along": 50, "right": 0, "radius": 10},
 		{"op": "place", "object": "wall", "along": 2, "right": 0, "size": 20},
-		{"op": "move_cup", "along": 155, "right": 5},
+		{"op": "move_cup", "along": 184, "right": 5},
 		{"op": "move_cup", "along": 10, "right": 5},
 		{"op": "rule", "rule": "cup_radius", "value": 1.5},
 		{"op": "physics", "what": "gravity", "value": 0.01},
 		_law("bounce", "", {"v_up": "v_up * 1.1"}, "Springy"),
 		_law("bounce", "", {"v_up": "OS.get_name()"}, "Escape"),
 		{"op": "raise", "along": "far", "right": 0, "radius": 20, "height": 5},
-		"nonsense", {"op": "explode"}, {"op": "remove", "id": -1}, {"op": "remove", "id": 77},
+		"nonsense", {"op": "explode"}, {"op": "remove", "id": -1}, {"op": "remove", "id": 9999},
 	])
 	var s := m.runner.state.data
 	var refused := _events(m, "golf.change_refused").map(func(e: WaiEvent) -> String: return e.payload["reason"])
@@ -160,24 +246,29 @@ func _test_world_changes_are_judged() -> void:
 	var made := _events(m, "golf.changed").map(func(e: WaiEvent) -> Dictionary: return e.payload["change"])
 	_check(made.size() == 6, "six good changes made: %s" % [made.map(func(c: Dictionary) -> String: return c["op"])])
 	_check(made[0]["height"] == 14.0, "height was brought into range")
+	var hill := m.places.course.to_hole(Vector2(made[0]["along"], made[0]["right"]))
+	_check(hill.distance_to(Vector2(60, 0)) < 0.2, "the hill is where the next hole's own frame says: %s" % hill)
 	_check(s["rules"]["cup_radius"] == 1.5 and s["physics"]["gravity"] == 0.25 and s["laws"].size() == 1, "rules, physics and laws took effect")
 	_check(_events(m, "golf.change_refused").all(func(e: WaiEvent) -> bool: return e.is_visible_to("birdie")), "golfers hear what was refused")
+	await _until(m, func() -> bool: return s["over"], "the hole with changes")
+	_check(s["rules"] == GolfRules.normal_rules() and s["laws"].is_empty() and s["layout"]["features"].any(func(f: Dictionary) -> bool: return f["op"] == "raise"), "rules last one hole, land stays")
 	print("pass  the world's changes are judged one by one")
 	m.dispose()
 
 
-func _test_world_may_not_sleep() -> void:
-	var m := GolfMatch.build(root, _config({"holes": 1}))
+func _test_world_acts_between_holes_only() -> void:
+	var m := _build({"holes": 3})
 	var offers: Array = []
 	(m.runner.actors["world"] as WaiActor).set_controller(WaiScriptController.make(func(r: WaiDecisionRequest) -> WaiIntent:
-		offers.append("watch" in r.action_names())
-		return WaiIntent.make("watch") if offers[-1] else WaiIntent.make("shape_world", {"changes": [{"op": "wind", "speed": 1, "toward_deg": 0}]})))
-	for g: String in ["you", "birdie"]:  # tap along, so the hole lasts
-		(m.runner.actors[g] as WaiActor).set_controller(WaiScriptController.make(func(_r: WaiDecisionRequest) -> WaiIntent:
-			return WaiIntent.make("swing", {"club": "wedge", "aim_deg": 0, "power": 0.05})))
-	await m.runner.run_match()
-	_check(offers.slice(0, 5) == [false, true, false, true, false], "watching is offered only after a change: %s" % [offers])
-	print("pass  the world may rest one round, not two")
+		offers.append([m.runner.state.data["phase"], "shape_world" in r.action_names()])
+		return WaiIntent.make("watch")))
+	m.runner.run_match()
+	await _until(m, func() -> bool: return m.runner.state.data.get("phase") == "play", "play")
+	_check(m.runner.submit(WaiIntent.make("shape_world", {"changes": []}), "world", "test") != "", "nothing changes while a hole is played")
+	await _until(m, func() -> bool: return m.runner.state.data["over"], "the end", 900.0)
+	_check(offers == [["break", false], ["break", true], ["break", true]], "asked once per break, not before the first hole: %s" % [offers])
+	_check(_events(m, "golf.changed").is_empty() and m.runner.state.data["quiet_holes"] == 3, "it may leave everything alone")
+	print("pass  the world acts between holes only, and may do nothing")
 	m.dispose()
 
 
@@ -185,41 +276,47 @@ func _test_world_power_limits_its_changes() -> void:
 	var tries := [{"op": "wind", "speed": 5, "toward_deg": 0}, {"op": "rule", "rule": "water_penalty", "value": 2}, _law("bounce", "", {"v_up": "3"})]
 	var expected := {"none": 1, "rules": 2, "code": 3}
 	for power: String in expected:
-		var m := await _world_turn(tries, power)
+		var m := await _world_break(tries, power)
 		_check(_events(m, "golf.changed").size() == expected[power], "power %s allows %d of the three changes" % [power, expected[power]])
 		m.dispose()
 	print("pass  the role's power decides what the world may change")
 
 
-func _test_guard_covers_a_lost_world() -> void:
-	var m := GolfMatch.build(root, _config({"holes": 1, "quiet_rounds_allowed": 99}))
-	var calls := [1]  # hangs in round one, answers from round two
-	var flaky := WaiController.new()
-	var script := GolfScriptPolicy.world(m.runner)
-	flaky.set_script(_flaky_script())
-	flaky.set("calls", calls)
-	var guard := WaiGuardedController.make(self, flaky, script, WaiGuardedController.Policy.STAND_IN, 0.2)
-	guard.availability_changed.connect(m._on_availability)
-	(m.runner.actors["world"] as WaiActor).set_controller(guard)
-	await m.runner.run_match()
-	var lost := _events(m, "actor.unreachable")
-	_check(lost.size() >= 1 and lost[0].payload["meanwhile"] == "standing_in", "losing the world is announced")
-	_check(_events(m, "actor.reachable").size() >= 1, "its return is announced")
-	_check(_events(m, "decision.timed_out").is_empty(), "no turn of the world went unanswered")
+## Minds that only chat, or answer nonsense, must not stop the match.
+func _test_idle_minds_do_not_stall_the_match() -> void:
+	var m := _build({"holes": 1})
+	for id: String in ["birdie", "world"]:
+		(m.runner.actors[id] as WaiActor).set_controller(WaiScriptController.make(func(_r: WaiDecisionRequest) -> WaiIntent:
+			return WaiIntent.make("talk", {}, "Lovely day.") if id == "birdie" else WaiIntent.make("explode")))
+	m.runner.run_match()
+	await _until(m, func() -> bool: return m.runner.state.data.get("over", false), "a match with idle minds")
+	_check(_events(m, "golf.hole_ended").size() == 1, "the hole was finished without their help")
+	print("pass  idle minds do not stall the match")
 	m.dispose()
 
-	m = GolfMatch.build(root, _config({"holes": 1, "quiet_rounds_allowed": 99}))
-	calls = [0]
-	flaky = WaiController.new()
+
+func _guarded_world(policy: int, calls: Array) -> GolfMatch:
+	var m := _build({"holes": 1})
+	var flaky := WaiController.new()
 	flaky.set_script(_flaky_script())
 	flaky.set("calls", calls)
-	guard = WaiGuardedController.make(self, flaky, script, WaiGuardedController.Policy.HOLD, 0.2)
+	var guard := WaiGuardedController.make(self, flaky, GolfScriptPolicy.world(m.runner), policy, 0.2)
 	guard.retry_s = 0.05
 	guard.availability_changed.connect(m._on_availability)
 	(m.runner.actors["world"] as WaiActor).set_controller(guard)
-	await m.runner.run_match()
+	m.runner.run_match()
+	await _until(m, func() -> bool: return m.runner.state.data.get("phase") == "play", "the first hole")
+	return m
+
+
+func _test_guard_covers_a_lost_world() -> void:
+	var m := await _guarded_world(WaiGuardedController.Policy.STAND_IN, [0])
+	var lost := _events(m, "actor.unreachable")
+	_check(lost.size() == 1 and lost[0].payload["meanwhile"] == "standing_in", "losing the world is announced")
+	m.dispose()
+	m = await _guarded_world(WaiGuardedController.Policy.HOLD, [0])
 	_check(_events(m, "actor.unreachable")[0].payload["meanwhile"] == "holding", "the match holds for the world")
-	_check(_events(m, "golf.changed").is_empty(), "nobody stood in while holding")
+	_check(_events(m, "actor.reachable").size() == 1, "its return is announced")
 	print("pass  a lost world is covered, or waited for")
 	m.dispose()
 
@@ -241,7 +338,7 @@ func decide(r: WaiDecisionRequest) -> void:
 
 
 func _test_mind_service() -> void:
-	var c := _config({"holes": 1})
+	var c := _config({"holes": 2})
 	var mind := OS.get_environment("WAI_GOLF_TEST_MIND")
 	for a: Dictionary in c["actors"]:
 		if a["id"] != "you":
@@ -255,6 +352,6 @@ func _test_mind_service() -> void:
 	await m.runner.run_match()
 	_check(health.size() == 1 and health[0][1], "health check answered: %s" % [health])
 	_check(_events(m, "actor.unreachable").is_empty(), "minds answered every turn: %s" % [_events(m, "actor.unreachable").map(func(e: WaiEvent) -> Dictionary: return e.payload)])
-	_check(_events(m, "golf.hole_ended").size() == 1, "the hole was finished")
-	print("pass  a hole through the mind service: %s" % [m.rules.result(m.runner.state)])
+	_check(_events(m, "golf.hole_ended").size() == 2, "both holes were finished")
+	print("pass  two holes through the mind service: %s" % [m.rules.result(m.runner.state)])
 	m.dispose()

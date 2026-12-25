@@ -4,7 +4,7 @@
   "log": {"detail": "acted"},
   "reachability": {"heartbeat_ms": 1000, "miss_limit": 5, "on_unreachable": "fallback"},
   "roles": {
-    "golfer": {"actions": ["swing"], "power": "none", "sees_all": false},
+    "golfer": {"actions": ["play_shot", "go_to", "swing", "talk", "gesture", "concede", "keep_quiet"], "power": "none", "sees_all": false},
     "world": {"actions": ["shape_world", "watch"], "power": "code", "sees_all": false}
   },
   "actors": [
@@ -13,11 +13,12 @@
     {"id": "world", "role": "world", "controller": "llm", "mind": "claude_code:opus"}
   ],
   "game": {
-    "holes": 3,
-    "max_strokes": 10,
-    "changes_per_turn": 3,
-    "quiet_rounds_allowed": 1,
-    "max_laws": 4,
+    "holes": 6,
+    "max_strokes": 8,
+    "world_restraint": "high",
+    "changes_per_break": 2,
+    "max_laws": 1,
+    "voices": true,
     "idle_check_s": 180,
     "aim_error_deg": 1.2,
     "power_error": 0.025,
@@ -25,12 +26,12 @@
       "birdie": {
         "timeout_s": 90,
         "if_unreachable": "stand_in",
-        "persona": "You are Birdie, a sharp and competitive golfer. You want to win. You enjoy friendly trash talk, one short sentence at most."
+        "persona": "You are Birdie, a warm, quick-witted golfer who plays to win and enjoys the walk. You tease a little and listen well."
       },
       "world": {
         "timeout_s": 120,
         "if_unreachable": "stand_in",
-        "persona": "You are the World: the land, the weather and the rulebook. You are playful and a little theatrical. You want an exciting match that either golfer can still win, and you take no side."
+        "persona": "You are the World: the land, the weather and the rulebook. Old, patient and dry-humoured. You like watching people play more than interfering."
       }
     }
   }

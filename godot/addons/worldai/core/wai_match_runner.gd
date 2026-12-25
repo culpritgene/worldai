@@ -107,8 +107,20 @@ func submit(intent: WaiIntent, actor_id: String, source: String = "behavior") ->
 		commit(WaiEvent.make("intent.rejected", {"intent": intent.to_dict(), "reason": reason, "source": source}, actor_id, [actor_id]))
 		return reason
 	commit(WaiEvent.make("intent.submitted", {"intent": intent.to_dict(), "source": source}, actor_id, [actor_id]))
+	if intent.speech != "":
+		commit(WaiEvent.make("actor.said", {"text": intent.speech}, actor_id))
 	_execute(actor_id, intent)
 	return ""
+
+
+## Real time: ask this actor again as soon as it is free.
+func wake(actor_id: String) -> void:
+	_wake_at[actor_id] = sim_time
+
+
+## Real time: is a decision of this actor still open or about to be asked?
+func is_deciding(actor_id: String) -> bool:
+	return _open.has(actor_id) or sim_time >= float(_wake_at.get(actor_id, INF))
 
 
 func _run_turns() -> String:
@@ -127,7 +139,7 @@ func _run_turns() -> String:
 func _run_realtime() -> String:
 	var dt := 1.0 / Engine.physics_ticks_per_second
 	for id in actor_order:
-		_wake_at[id] = 0.0
+		_wake_at[id] = ruleset.first_wake_s(id)
 	var reason := "rules"
 	while not ruleset.is_over(state):
 		await get_tree().physics_frame

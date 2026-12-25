@@ -18,9 +18,9 @@ const TRIGGERS := {
 }
 const INPUTS: PackedStringArray = [
 	"t", "along", "right", "height", "v_along", "v_right", "v_up", "speed",
-	"cup_along", "cup_right", "dist", "surface", "bounces", "round", "strokes", "behind",
+	"cup_along", "cup_right", "dist", "surface", "bounces", "strokes", "behind",
 ]
-const INPUT_HELP := "t (seconds since launch), along, right (position, m), height (above ground, m), v_along, v_right, v_up, speed (m/s), cup_along, cup_right, dist (to the cup, m), surface (text), bounces, round, strokes (this golfer, this hole, including this one), behind (strokes this golfer trails by in the match, negative when leading)"
+const INPUT_HELP := "t (seconds since launch), along, right (position, m), height (above ground, m), v_along, v_right, v_up, speed (m/s), cup_along, cup_right, dist (to the cup, m), surface (text), bounces, strokes (this golfer, this hole, including this one), behind (strokes this golfer trails by in the match, negative when leading)"
 const FLIGHT_OUTPUTS: PackedStringArray = ["v_along", "v_right", "v_up"]
 const REST_OUTPUTS: PackedStringArray = ["along", "right", "penalty"]
 const FUNCTIONS: PackedStringArray = [

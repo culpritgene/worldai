@@ -27,6 +27,11 @@ func check(_args: Dictionary) -> String:
 	return ""
 
 
+## How long it may run when the mind sets no timeout_s.
+func default_timeout_s() -> float:
+	return WaiBehaviorHost.DEFAULT_TIMEOUT_S
+
+
 func begin() -> void:
 	pass
 

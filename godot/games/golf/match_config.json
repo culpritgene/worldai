@@ -8,7 +8,7 @@
     "world": {"actions": ["shape_world", "watch"], "power": "code", "sees_all": false}
   },
   "actors": [
-    {"id": "you", "role": "golfer", "controller": "human"},
+    {"id": "player", "role": "golfer", "controller": "human"},
     {"id": "birdie", "role": "golfer", "controller": "llm", "mind": "claude_code:sonnet"},
     {"id": "world", "role": "world", "controller": "llm", "mind": "claude_code:opus"}
   ],

@@ -98,11 +98,19 @@ func _ask_primary() -> void:
 	_attempt = r
 	r.fulfilled.connect(_on_answer)
 	r.failed.connect(_on_failed)
-	_tree.create_timer(timeout_s).timeout.connect(func() -> void:
+	_after(timeout_s, func() -> void:
 		if not r.closed:
 			primary.cancel(r.decision_id)
 			r.fail("no answer in %d s" % int(timeout_s)))
 	primary.decide(r)
+
+
+## Real seconds, also when the game runs faster than real time (--fixed-fps).
+func _after(seconds: float, then: Callable) -> void:
+	var due := Time.get_ticks_msec() + int(seconds * 1000)
+	while Time.get_ticks_msec() < due:
+		await _tree.process_frame
+	then.call()
 
 
 func _on_answer(r: WaiDecisionRequest) -> void:
@@ -120,7 +128,7 @@ func _on_failed(r: WaiDecisionRequest) -> void:
 		_use_stand_in(r.failure)
 		return
 	_set_state(HOLDING, r.failure)
-	_tree.create_timer(retry_s).timeout.connect(func() -> void:
+	_after(retry_s, func() -> void:
 		if r == _attempt and is_deciding():
 			_ask_primary())
 

@@ -129,7 +129,7 @@ func _on_health(id: String, deep: bool, ok: bool, detail: String) -> void:
 ## While a mind is lost, keep trying it; while the person ponders, make sure the
 ## World is still there before it is needed.
 func _recheck_minds() -> void:
-	if _match.client == null:
+	if _match.client == null or _s().get("over", false):
 		return
 	var idle_s: float = float(_match.config["game"].get("idle_check_s", 180))
 	for id: String in _match.guards:
@@ -445,6 +445,8 @@ func _place_camera(delta: float, cut: bool = false) -> void:
 		var from := mid - Vector2.from_angle(c.axis) * span * 0.35
 		_view.look(GolfCourse.to_3d(from.x, span * 0.95, from.y), GolfCourse.to_3d(mid.x, 0, mid.y), 7.0)
 		return
+	if _mode == Mode.THROUGH and (_t < 0.9 or _watching == "") and _visit.is_empty():
+		return  # see the swing through before following the ball
 	if _watching != "" and _view.is_flying(_watching):
 		_view.chase(_watching)
 		return
@@ -461,15 +463,31 @@ func _place_camera(delta: float, cut: bool = false) -> void:
 		var back := clampf(_to_cup() * 0.07, 3.4, 6.0)
 		var dir := Vector2.from_angle(_heading())
 		var from := _ball() - dir * back + dir.orthogonal() * 0.5
-		var target := _ball() + dir * back * 1.6
+		var target := _ball() + dir * back * 0.75
 		var h := c.height(_ball().x, _ball().y)
-		_view.look(GolfCourse.to_3d(from.x, h + back * 0.5, from.y), GolfCourse.to_3d(target.x, h + 0.35, target.y), 6.0, cut)
+		_view.look(GolfCourse.to_3d(from.x, h + back * 0.5, from.y), GolfCourse.to_3d(target.x, h + 0.1, target.y), 6.0, cut)
 		return
 	var head: Vector3 = _figures[_me].head_position() if not cut else c.on_ground(_body(_me).at()) + Vector3(0, 1.65, 0)
 	var forward := Vector2.from_angle(_yaw)
 	var look_dir := GolfCourse.to_3d(forward.x, 0, forward.y)
 	var side := look_dir.cross(Vector3.UP)
-	_view.look(head - look_dir * 4.6 * cos(_pitch) + Vector3.UP * (4.6 * sin(_pitch) + 0.35) + side * 0.7, head + look_dir * 3.0 + side * 0.7 - Vector3.UP * _pitch, 12.0, cut)
+	var from := head
+	for away: float in [4.6, 3.4, 2.4, 1.6]:  # come closer rather than look through leaves
+		from = head - look_dir * away * cos(_pitch) + Vector3.UP * (away * sin(_pitch) + 0.35) + side * 0.7
+		if not _in_leaves(from):
+			break
+	_view.look(from, head + look_dir * 3.0 + side * 0.7 - Vector3.UP * _pitch, 12.0, cut)
+
+
+func _in_leaves(p: Vector3) -> bool:
+	var at := GolfCourse.to_map(p)
+	for o: Dictionary in _course().objects_near(at.x, at.y):
+		if o["object"] == "tree":
+			var size: float = o["size"]
+			var middle := _course().on_ground(Vector2(o["along"], o["right"])) + Vector3(0, size * 0.66, 0)
+			if p.distance_to(middle) < size * 0.4 + 0.4 or at.distance_to(Vector2(o["along"], o["right"])) < size * 0.05 + 0.5:
+				return true
+	return false
 
 
 ## Floating words: your ball, the flag, and the rival when they are far or thinking.
@@ -844,7 +862,7 @@ func _capture(what: String) -> void:
 	_demo_done[what] = int(_demo_done.get(what, 0)) + 1
 	get_viewport().disable_3d = false
 	await get_tree().process_frame
-	await RenderingServer.frame_post_draw
+	RenderingServer.force_draw(false)  # also when the window is covered
 	_demo_shots += 1
 	get_viewport().get_texture().get_image().save_png("%s/%02d_%s.png" % [_demo, _demo_shots, what])
 	get_viewport().disable_3d = true

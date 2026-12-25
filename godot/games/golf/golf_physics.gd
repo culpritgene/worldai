@@ -14,12 +14,14 @@ const DRAG := 0.0042
 const LIFT := 0.0016
 const CAPTURE_SPEED := 7.0
 
+## curve is chosen so that distance grows in proportion to power, rolling included:
+## speed = full speed * power ^ curve.
 const CLUBS := {
-	"driver": {"speed": 66.0, "loft": 14.0},
-	"iron5": {"speed": 54.0, "loft": 22.0},
-	"iron8": {"speed": 44.0, "loft": 33.0},
-	"wedge": {"speed": 32.0, "loft": 50.0},
-	"putter": {"speed": 8.5, "loft": 0.0},
+	"driver": {"speed": 66.0, "loft": 14.0, "curve": 0.69},
+	"iron5": {"speed": 54.0, "loft": 22.0, "curve": 0.66},
+	"iron8": {"speed": 44.0, "loft": 33.0, "curve": 0.65},
+	"wedge": {"speed": 32.0, "loft": 50.0, "curve": 0.61},
+	"putter": {"speed": 8.5, "loft": 0.0, "curve": 0.5},
 }
 const CLUB_NAMES: PackedStringArray = ["driver", "iron5", "iron8", "wedge", "putter"]
 
@@ -36,8 +38,7 @@ static func fly(course: GolfCourse, from: Vector2, shot: Dictionary, env: Dictio
 	var club: Dictionary = CLUBS[shot["club"]]
 	var lie := course.surface(from.x, from.y)
 	var power := clampf(shot["power"], 0.0, 1.0)
-	# Power is linear in distance, so half power goes about half as far.
-	var speed: float = club["speed"] * sqrt(power) * GolfCourse.SURFACE[lie]["power"] * sqrt(float(phys["club_power"]))
+	var speed: float = club["speed"] * pow(power, club["curve"]) * GolfCourse.SURFACE[lie]["power"] * sqrt(float(phys["club_power"]))
 	var loft := deg_to_rad(club["loft"])
 	var heading := (course.cup - from).angle() + deg_to_rad(shot["aim_deg"])
 	var dir := Vector2.from_angle(heading)

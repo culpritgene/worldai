@@ -73,11 +73,22 @@ func _start_walk() -> void:
 	if first != "" and first != host.actor_id and GolfRules.ball_at(state, first).distance_to(_ball()) < 6.0:
 		var line := Vector2.from_angle((rules.course(state).cup - GolfRules.ball_at(state, first)).angle())
 		to = GolfRules.ball_at(state, first) + line.orthogonal() * -4.5 + line * 1.0
+	elif first != "" and first != host.actor_id:
+		to = aside(to, GolfRules.ball_at(state, first), rules.course(state).cup)
 	_walk = WaiGoTo3D.new()
 	_walk.host = host
 	var p := GolfCourse.to_3d(to.x, 0, to.y)
 	_walk.args = {"x": p.x, "z": p.z, "arrive_distance": 0.6}
 	_walk.begin()
+
+
+## Off the line between a ball and the cup, where nobody wants to see a rival.
+static func aside(p: Vector2, ball: Vector2, cup: Vector2) -> Vector2:
+	var near := Geometry2D.get_closest_point_to_segment(p, ball, cup)
+	if p.distance_to(near) >= 3.0:
+		return p
+	var side := (cup - ball).orthogonal().normalized()
+	return near + side * (3.0 if (p - near).dot(side) >= 0.0 else -3.0)
 
 
 func tick(delta: float) -> void:

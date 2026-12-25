@@ -159,7 +159,8 @@ func mark(id: String, at: Vector3, text: String, colour: Color = Color.WHITE, up
 		l.no_depth_test = true
 		l.pixel_size = 0.0009
 		l.font_size = 40
-		l.outline_size = 10
+		l.outline_size = 14
+		l.outline_modulate = Color(0.04, 0.07, 0.06)
 		l.offset.y = up
 		add_child(l)
 		_marks[id] = l

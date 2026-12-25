@@ -55,6 +55,7 @@ func _physics_process(delta: float) -> void:
 			var report: Dictionary = _landing[g]["report"]
 			_landing.erase(g)
 			runner.commit(WaiEvent.make("golf.ball_at_rest", report, g))
+			_make_room(g)
 	if _check_hole:
 		_check_hole = false
 		for e in rules.after_rest(runner.state, _rng):
@@ -72,6 +73,17 @@ func _physics_process(delta: float) -> void:
 	_nudge(rules.world_id, runner.state.data["phase"] == "break", delta)
 	for g in rules.ai_golfers:
 		_nudge(g, rules.owes_shot(runner.state, g) and (runner.actors[g] as WaiActor).behaviors.running() != "play_shot", delta)
+
+
+## An AI golfer who is done leaves the line of whoever still has to putt.
+func _make_room(g: String) -> void:
+	var first := rules.turn(runner.state)
+	if not g in rules.ai_golfers or first in ["", g] or rules.owes_shot(runner.state, g):
+		return
+	var at := places.course.cup + (GolfRules.ball_at(runner.state, first) - places.course.cup).orthogonal().normalized() * 4.5
+	if places.course.walkable(at):
+		var p := places.course.on_ground(at)
+		runner.submit(WaiIntent.start("go_to", {"x": p.x, "z": p.z}), g, "director")
 
 
 func _nudge(id: String, owes: bool, delta: float) -> void:

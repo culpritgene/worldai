@@ -127,9 +127,9 @@ func _until(m: GolfMatch, done: Callable, what: String, seconds: float = 400.0) 
 
 ## A golfer who plays by hand from the test, like the person at the keyboard.
 func _by_hand(m: GolfMatch) -> void:
-	(m.runner.actors["you"] as WaiActor).set_controller(null)
-	m.rules.ai_golfers.remove_at(m.rules.ai_golfers.find("you"))
-	m.human = "you"
+	(m.runner.actors["player"] as WaiActor).set_controller(null)
+	m.rules.ai_golfers.remove_at(m.rules.ai_golfers.find("player"))
+	m.human = "player"
 
 
 func _test_scripted_match() -> void:
@@ -190,21 +190,21 @@ func _test_turns_and_company() -> void:
 	var data := func() -> Dictionary: return m.runner.state.data
 	await _until(m, func() -> bool: return data.call().get("phase") == "play", "the first hole")
 	_check(m.act("swing", {"club": "wedge", "aim_deg": 0.0, "power": 0.5}) == "you must stand at your ball", "a swing needs the golfer at the ball")
-	var you: GolfBody = m.places.bodies["you"]
+	var you: GolfBody = m.places.bodies["player"]
 	var birdie: GolfBody = m.places.bodies["birdie"]
-	_check(m.rules.turn(m.runner.state) == "you", "the first golfer has the first tee")
+	_check(m.rules.turn(m.runner.state) == "player", "the first golfer has the first tee")
 	_check(m.act("shape_world", {"changes": []}) != "", "a golfer cannot shape the world")
 	_check(m.act("concede") != "", "no putt to concede yet")
 	_check(m.act("gesture", {"gesture": "high_five"}) == "" or you.at().distance_to(birdie.at()) > 3.5, "a high five needs company")
 	await _until(m, func() -> bool: return (m.runner.actors["birdie"] as WaiActor).behaviors.running() == "play_shot", "Birdie heads for the ball")
 	_check(m.act("gesture", {"gesture": "wave"}) == "", "waving is allowed")
 	await _until(m, func() -> bool: return _events(m, "golf.gestured").any(func(e: WaiEvent) -> bool: return e.actor == "birdie"), "Birdie waves back", 20.0)
-	you.address(GolfRules.ball_at(m.runner.state, "you"), 0.0)
+	you.address(GolfRules.ball_at(m.runner.state, "player"), 0.0)
 	_check(m.act("swing", {"club": "wedge", "aim_deg": 0.0, "power": 0.3}) == "", "you may play on your turn")
 	_check(m.act("swing", {"club": "wedge", "aim_deg": 0.0, "power": 0.3}) == "not your turn", "one ball at a time")
 	await _until(m, func() -> bool: return _events(m, "golf.shot").size() >= 2, "Birdie's tee shot")
 	_check(_events(m, "golf.shot")[1].actor == "birdie", "Birdie plays after you")
-	await _until(m, func() -> bool: return m.rules.turn(m.runner.state) == "you" and _events(m, "golf.ball_at_rest").size() >= 2, "your turn: you are further away")
+	await _until(m, func() -> bool: return m.rules.turn(m.runner.state) == "player" and _events(m, "golf.ball_at_rest").size() >= 2, "your turn: you are further away")
 	# Put Birdie's ball by the cup and give the putt away.
 	var cup := m.places.course.cup
 	data.call()["balls"]["birdie"]["at"] = [cup.x + 1.0, cup.y]
@@ -341,7 +341,7 @@ func _test_mind_service() -> void:
 	var c := _config({"holes": 2})
 	var mind := OS.get_environment("WAI_GOLF_TEST_MIND")
 	for a: Dictionary in c["actors"]:
-		if a["id"] != "you":
+		if a["id"] != "player":
 			a["controller"] = "llm"
 			a["mind"] = mind if mind != "" else "random_legal"
 	var m := GolfMatch.build(root, c, OS.get_environment("WAI_MIND_URL"), OS.get_environment("WAI_MIND_TOKEN"))

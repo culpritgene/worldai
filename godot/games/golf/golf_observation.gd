@@ -4,7 +4,7 @@ extends RefCounted
 ## person sees on screen, measured from their own ball.
 
 const RESTRAINT := {
-	"high": "Hold back. Most holes should be plain golf: do nothing on at least two of every three breaks. Quiet makes the rare change matter. Being idle or bored is no reason to act.",
+	"high": "Hold back. Most holes should be plain golf: do nothing on about two of every three breaks. Quiet makes the rare change matter. Being idle or bored is no reason to act. But never changing anything is dull too: when you have left two or more in a row alone, one small, playful change that treats everyone alike is welcome.",
 	"medium": "Be sparing. Leave about every second hole alone.",
 	"low": "Be lively. Change something at most breaks, but let the odd hole be plain golf.",
 }
@@ -47,7 +47,7 @@ static func _shot_facts(rules: GolfRules, id: String, state: WaiWorldState, grou
 	var lie := ground.surface(at.x, at.y)
 	var facts := {
 		"now": "You have a shot to play." if rules.turn(state) == id else "You have a shot to play, after %s." % (rules.turn(state) if rules.turn(state) != "" else "the ball in the air stops"),
-		"par": ground.hole["par"], "to_cup_m": snappedf(to_cup.length(), 0.1),
+		"par": ground.hole["par"], "strokes_so_far_on_this_hole": s["balls"][id]["strokes"], "if_this_shot_goes_in_you_score": _score_name(int(s["balls"][id]["strokes"]) + 1 - int(ground.hole["par"])), "to_cup_m": snappedf(to_cup.length(), 0.1),
 		"cup_is_higher_by_m": snappedf(ground.height(ground.cup.x, ground.cup.y) - ground.height(at.x, at.y), 0.1),
 		"lie": lie, "lie_allows_power": GolfCourse.SURFACE[lie]["power"],
 		"wind_mps": {"helping": snappedf(wind.x, 0.1), "to_the_right": snappedf(wind.y, 0.1)},
@@ -65,6 +65,12 @@ static func _shot_facts(rules: GolfRules, id: String, state: WaiWorldState, grou
 	if not s["laws"].is_empty():
 		facts["laws_this_hole"] = s["laws"].map(func(l: Dictionary) -> Dictionary: return {"name": l["name"], "effect": l["tells_players"]})
 	return facts
+
+
+static func _score_name(over: int) -> String:
+	if over < -2:
+		return "%d under par" % -over
+	return ["eagle", "birdie", "par", "bogey", "double bogey"][over + 2] if over <= 2 else "%d over par" % over
 
 
 static func _company(rules: GolfRules, id: String, state: WaiWorldState) -> Dictionary:
@@ -103,6 +109,7 @@ You are asked what to do when something happens. If you have a shot to play and 
 Company matters as much as score:
 - When the other golfer speaks to you or gestures, answer them: short, in character, about what they said. If you owe a shot at that moment, answer in `say` along with play_shot.
 - Otherwise speak rarely. Silence during a round of golf is natural. Never comment on every shot. 15 words at most.
+- You are "%s"; everything marked so is what you did or said yourself. Never address or praise yourself by name. The other golfer is a person. Say "you" to them, not their id. The third party, "%s", is the course itself.
 - You can concede a putt that cannot matter or is very short, and they can do the same for you.
 
 How to choose a swing:
@@ -111,7 +118,7 @@ How to choose a swing:
 - The putter rolls. On a green its total is exact on flat ground; add about 13%% of extra distance for each 1%% of uphill slope, and take off as much for downhill. From more than 5 m, aim to finish just past the cup. A ball faster than %d m/s jumps over the cup.
 - Water or leaving the course costs a penalty and you play again from the same spot. %d strokes is the most a hole can cost.""" % [
 		rules.personas.get(id, "You are a golfer."), id, int(rules.config["holes"]),
-		" and ".join(Array(rules.golfers).filter(func(g: String) -> bool: return g != id)), int(GolfPhysics.CAPTURE_SPEED), int(rules.config["max_strokes"])]
+		" and ".join(Array(rules.golfers).filter(func(g: String) -> bool: return g != id)), id, rules.world_id, int(GolfPhysics.CAPTURE_SPEED), int(rules.config["max_strokes"])]
 
 
 ## The World thinks about the next hole in that hole's own frame.

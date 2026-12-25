@@ -882,7 +882,7 @@ func _demo_play(delta: float) -> void:
 			if close and not _demo_done.has("wave"):
 				_demo_done["wave"] = true
 				_key(KEY_1)
-				_match.act("talk", {}, "Good luck, Birdie!")
+				_match.act("talk", {}, "Good luck, Birdie! Show me a jump when you get to the green.")
 				_later("greeting", 1.2)
 				_demo_wait = 6.0
 			elif _s()["phase"] == "play" and not _demo_done.has("map") and _demo_done.has("wave"):

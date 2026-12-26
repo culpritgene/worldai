@@ -24,6 +24,7 @@ const CLEARANCE := 6.0       # no pond this close to a tee or cup
 const CUP_SHIFT := 15.0
 const BALL_REACH := 2.5      # a golfer must stand this close to the ball to hit it
 const GIMME := 3.0           # a putt this short may be conceded
+const HARD_GIMME := 0.5      # the same on a hard course, where short putts decide holes
 const KICK_REACH := 1.6
 const KICK_MPS := 6.0        # the hardest kick
 const KICK_COST := 1         # strokes for moving any resting ball with your feet
@@ -304,7 +305,7 @@ func all_actions(actor_id: String) -> Array[Dictionary]:
 		{"name": "gesture", "description": "Turn to the other golfer and make a gesture they can see. high_five needs you to stand together.",
 			"args": _object({"gesture": {"type": "string", "enum": Array(GESTURES)}})},
 		{"name": "keep_quiet", "description": "Carry on without a word. Often the best answer.", "args": _object({})},
-		{"name": "concede", "description": "Give the other golfer the short putt that is left: it counts as holed with one more stroke. A sporting gesture.", "args": _object({})},
+		{"name": "concede", "description": "Give the other golfer the putt that is left, if it is shorter than %s m: it counts as holed with one more stroke. A sporting gesture." % gimme(), "args": _object({})},
 	]
 
 
@@ -328,7 +329,7 @@ func can_concede_to(state: WaiWorldState, golfer: String) -> String:
 		return ""
 	for g: String in state.data["golfers"]:
 		var b: Dictionary = state.data["balls"][g]
-		if g != golfer and not b["done"] and not b["moving"] and int(b["strokes"]) > 0 and ball_at(state, g).distance_to(course(state).cup) <= GIMME:
+		if g != golfer and not b["done"] and not b["moving"] and int(b["strokes"]) > 0 and ball_at(state, g).distance_to(course(state).cup) <= gimme():
 			return g
 	return ""
 
@@ -821,6 +822,10 @@ func behind(state: WaiWorldState, golfer: String) -> int:
 		if g != golfer:
 			best = mini(best, total(state, g))
 	return total(state, golfer) - best if best < 1 << 30 else 0
+
+
+func gimme() -> float:
+	return HARD_GIMME if hard() else GIMME
 
 
 func hard() -> bool:

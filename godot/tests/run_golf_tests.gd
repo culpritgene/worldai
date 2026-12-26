@@ -735,6 +735,13 @@ func _test_hard_course() -> void:
 	_check(s["rules"]["cup_radius"] == 0.2 and s["layout"]["holes"].all(func(h: Dictionary) -> bool: return h["cup"] != h["green"]), "a small cup off the middle of its green")
 	var facts: Dictionary = m.rules.observe("birdie", m.runner.state, [] as Array[WaiEvent])["parts"][1]["facts"]
 	_check(facts.has("typical_miss") and not facts.has("slope_percent") and facts["slope"]["at_cup"] is String and not facts.has("rules_this_hole"), "slopes in words, and how far each club strays")
+	var ground := m.rules.course(m.runner.state)
+	var their: Dictionary = s["balls"]["player"].duplicate()
+	s["balls"]["player"].merge({"strokes": 2, "at": [ground.cup.x + 1.2, ground.cup.y]}, true)
+	_check(m.rules.can_concede_to(m.runner.state, "birdie") == "", "a putt of 1.2 m has to be holed")
+	s["balls"]["player"]["at"] = [ground.cup.x + 0.4, ground.cup.y]
+	_check(m.rules.can_concede_to(m.runner.state, "birdie") == "player", "one of 0.4 m may be given")
+	s["balls"]["player"] = their
 	for i in s["layout"]["holes"].size():  # a ball must be able to lie still by the cup
 		var c := GolfCourse.build(s["layout"], i)
 		var steepest := 0.0

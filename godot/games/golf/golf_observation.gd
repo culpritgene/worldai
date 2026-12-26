@@ -315,7 +315,7 @@ Company matters as much as score:
 - When the other golfer speaks to you, gestures or fools about, answer the way a person would: with words, with a deed, or by letting it pass. A direct question gets an answer. If it is your turn, answer in `say` along with your shot.
 - Silence is the normal state. Most shots need no comment, and boasting about the next one gets old at once. A few words are often best; 15 at most.
 - You are "%s"; everything marked so is what you did or said yourself. Never address or praise yourself by name. The other golfer is %s. Say "you" to them, never their name. The third party, "%s", is the course itself.
-- You can concede a putt that cannot matter or is very short, and they can do the same for you.
+- You can concede a putt shorter than %s m, and they can do the same for you.%s
 
 How to choose a stroke:
 - Aim: play_shot counts aim_deg from the line to the cup, swing from its target; positive is right. Something `forward_m` ahead and `right_m` to the side sits at angle atan(right/forward).
@@ -330,6 +330,7 @@ How to choose a stroke:
 		rules.personas.get(id, "You are a golfer."), id, int(rules.config["holes"]),
 		" and ".join(Array(rules.golfers).filter(func(g: String) -> bool: return g != id)), GolfRules.KICK_COST, int(GolfBody.SAFE_S), id, id,
 		"another AI player" if Array(rules.golfers).all(func(g: String) -> bool: return g in rules.ai_golfers) else "a person", rules.world_id,
+		rules.gimme(), " Anything longer has to be holed. You are both here to win: be friendly in words, not with strokes." if rules.hard() else "",
 		"; ".join(Array(GolfPhysics.CLUB_NAMES).map(func(c: String) -> String: return "%s: %s" % [c, GolfPhysics.CLUB_NOTES[c]])), HARD_ADVICE if rules.hard() else "",
 		"play more for an uphill putt, less for a downhill one, and aim to the high side of a slope across the line. How much, you have to judge: slope describes it in words only, the picture shows it, and past_cup_m and right_of_cup_m of your earlier strokes tell you how you misread it" if rules.hard() else "add about 13% of extra distance for each 1% of uphill slope, and take off as much for downhill. For each 1% that the ground rises to the right, aim about 3 degrees further right, and to the left likewise",
 		"The cup is small and takes a ball up to 3 m/s in its middle, much less at its edge, so a putt hit hard lips out." if rules.hard() else "A ball faster than 7 m/s jumps over the cup.", int(rules.config["max_strokes"])]

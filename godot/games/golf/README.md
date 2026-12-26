@@ -57,7 +57,7 @@ The shared switches are described in `protocol/match_config.schema.json`. The on
 | `game.hole_limit_s` | Unfinished balls are picked up after this many seconds. 0: no limit |
 | `game.holes`, `max_strokes` | 1 to 9 holes; the most a hole can cost |
 | `game.voices` | Speak lines aloud with the computer's voices |
-| `game.actors.<id>.sees` | `true`: with every question the AI gets a picture from a camera behind its own character, like yours, on top of the numbers. Pictures are kept in `golf_<time>_seen/` beside the match log |
+| `game.actors.<id>.sees` | `true`: with every question the AI gets a picture from a camera behind its own character, like yours, on top of the numbers. Pictures are kept in `seen/` beside the match log |
 | `game.own_initiative` | How many times in a row an AI golfer may act with nothing new happening, so that an idle game does not use up your plan |
 | `game.banter` | How many lines two AI golfers may answer each other with after each shot. Each is a paid decision |
 | `game.patience_s` | How long an AI golfer may keep everybody waiting on its turn before a script plays for it |
@@ -67,6 +67,20 @@ The shared switches are described in `protocol/match_config.schema.json`. The on
 | `game.actors.<id>.timeout_s`, `if_unreachable` | How long to wait, then `stand_in` (a script plays that turn) or `hold` (the match waits; K goes on without) |
 
 `WAI_GOLF_CONFIG=<file> tools/play_golf.sh` uses another file. `competition_config.json` is the match without a person: two Sonnet golfers and an Opus World.
+
+## What is kept of a match
+
+`runs/golf_<time>/`, or `<film>_log/` beside a film:
+
+| File | What is in it |
+| --- | --- |
+| `match.jsonl` | Everything that happened, one JSON line per event. It rebuilds the match and each AI's memory |
+| `decisions.jsonl` | One line per decision: every text the AI was sent, by part, its answer, tokens and cost |
+| `config.json` | The settings it was played with |
+| `seen/` | The picture that went with each question |
+| `tokens.txt` | Tokens and cost by AI, by action and by part of the prompt (`tools/match_tokens.py <folder>`) |
+
+A match that scripts play writes `match.jsonl` to Godot's user folder instead.
 
 ## How it fits together
 

@@ -1,6 +1,10 @@
 """Actor Protocol v1 server. Binds to loopback only and requires the per-run token.
 
     WAI_MIND_TOKEN=<secret> uv run worldai-mind --port 8765
+
+WAI_DECISION_LOG=<file> also writes one JSON line per decision: everything the
+model was sent, its answer, tokens and cost. Together with the match log and the
+saved pictures that is all an actor ever saw.
 """
 
 from __future__ import annotations
@@ -8,6 +12,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import hmac
+import json
 import logging
 import os
 import secrets
@@ -63,14 +68,29 @@ class Session:
             usage.latency_ms = int((time.monotonic() - t0) * 1000)
             log.info("%s decided in %.1f s, $%.4f", req.actor_id, usage.latency_ms / 1000, usage.cost_usd)
             self.ledger.charge(req.actor_id, usage)
+            self.record(req, mind, usage)
             await self.send(p.Intent(decision_id=req.decision_id, intent=intent, usage=usage))
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # report, never crash the session
             log.exception("decide failed")
+            if req.actor_id in self.minds:
+                self.record(req, self.minds[req.actor_id], None, str(exc))
             await self.send(p.Error(decision_id=req.decision_id, message=str(exc)))
         finally:
             self.tasks.pop(req.decision_id, None)
+
+    def record(self, req: p.Decide, mind: Mind, usage: p.Usage | None, error: str = "") -> None:
+        path = os.environ.get("WAI_DECISION_LOG")
+        if not path:
+            return
+        line = {"time": time.time(), "decision_id": req.decision_id, "actor": req.actor_id, "mind": req.mind,
+                "usage": usage.model_dump() if usage else None, **({"error": error} if error else {}), **mind.trace}  # fmt: skip
+        try:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(line, ensure_ascii=False) + "\n")
+        except OSError as exc:  # a full disk must not end the match
+            log.warning("decision log: %s", exc)
 
     async def handle_health(self, req: p.Health) -> None:
         try:

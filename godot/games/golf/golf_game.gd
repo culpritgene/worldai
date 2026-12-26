@@ -6,7 +6,8 @@ extends Node3D
 ## are. The person acts only through GolfMatch.act(), like every other actor.
 ##
 ## Environment: WAI_MIND_URL and WAI_MIND_TOKEN connect the AIs; without them
-## scripts play. WAI_GOLF_CONFIG is another config file. WAI_GOLF_DEMO=<folder>
+## scripts play. WAI_MATCH_DIR is where the match log and the pictures go.
+## WAI_GOLF_CONFIG is another config file. WAI_GOLF_DEMO=<folder>
 ## plays by itself, saves screenshots there and quits (used to check the game).
 ##
 ## With no person in the config, two AI golfers play and this is a broadcast: the
@@ -75,11 +76,18 @@ func _ready() -> void:
 	if _demo != "":  # a self-check never makes a sound
 		AudioServer.set_bus_mute(0, true)
 		_sound.muted = true
-	var log_name := "golf_%d" % int(Time.get_unix_time_from_system())
+	var log_dir := OS.get_environment("WAI_MATCH_DIR")
+	if log_dir == "":
+		log_dir = ProjectSettings.globalize_path("user://runs/golf_%d" % int(Time.get_unix_time_from_system()))
+	DirAccess.make_dir_recursive_absolute(log_dir)
 	var path := OS.get_environment("WAI_GOLF_CONFIG")
 	var config := GolfMatch.load_config(path if path != "" else GolfMatch.CONFIG_PATH)
 	if _demo == "":
 		config["seed"] = int(Time.get_unix_time_from_system())
+	var kept := FileAccess.open(log_dir.path_join("config.json"), FileAccess.WRITE)
+	if kept:
+		kept.store_string(JSON.stringify(config, "  "))
+		kept.close()
 	_sound.voices_on = config["game"].get("voices", true)
 	_match = GolfMatch.build(self, config, OS.get_environment("WAI_MIND_URL"), OS.get_environment("WAI_MIND_TOKEN"))
 	_me = _match.human if _match.human != "" else _match.rules.golfers[0]
@@ -88,7 +96,7 @@ func _ready() -> void:
 			_rival = g
 	for g in _match.rules.golfers:
 		if g != _match.human and _match.config["game"].get("actors", {}).get(g, {}).get("sees", false):
-			_open_eyes(g, log_name)
+			_open_eyes(g, log_dir.path_join("seen"))
 	_view.flights = _match.director.flights
 	_view.clock = func() -> float: return _match.runner.sim_time
 	_view.colours = {_me: YOU, _rival: RIVAL}
@@ -119,7 +127,7 @@ func _ready() -> void:
 				_match.client.poll()
 			OS.delay_msec(4)
 	_match.runner.event_committed.connect(_on_event)
-	var log_path := ProjectSettings.globalize_path("user://runs/%s.jsonl" % log_name)
+	var log_path := log_dir.path_join("match.jsonl")
 	_match.runner.event_log.open(log_path)
 	print("match log: ", log_path)
 	set_process(false)
@@ -132,7 +140,7 @@ func _ready() -> void:
 
 
 ## An AI golfer's own camera, of the same kind as the person's.
-func _open_eyes(golfer: String, log_name: String) -> void:
+func _open_eyes(golfer: String, folder: String) -> void:
 	var state := _match.runner.state
 	var layer := GolfView.EYES_LAYER + _eyes.size()
 	var eyes := WaiEyes.make(func() -> Transform3D:
@@ -144,7 +152,7 @@ func _open_eyes(golfer: String, log_name: String) -> void:
 	eyes.camera.set_cull_mask_value(GolfView.PERSON_LAYER, false)
 	for i in 4:
 		eyes.camera.set_cull_mask_value(GolfView.EYES_LAYER + i, GolfView.EYES_LAYER + i == layer)
-	eyes.save_to = ProjectSettings.globalize_path("user://runs/%s_seen" % log_name)
+	eyes.save_to = folder
 	add_child(eyes)
 	_eyes[golfer] = eyes
 	_view.eyes.append(eyes.camera)

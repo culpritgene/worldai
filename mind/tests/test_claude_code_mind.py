@@ -130,3 +130,27 @@ def test_model_after_colon():
     assert make_mind("claude_code:opus", "a").model == "opus"
     with pytest.raises(KeyError):
         make_mind("nope", "a")
+
+
+def test_memory_tells_own_words_from_others():
+    events = [event(1, "actor.said", {"text": "Mind the duck."}, "w"), event(2, "actor.said", {"text": "What duck?"}, "x"),
+              event(3, "golf.match_set_up", {"holes": 2, "layout": {"features": [1] * 999}})]  # fmt: skip
+    text = render_memory(events, "w")
+    assert "- you said: Mind the duck." in text and "- x said: What duck?" in text
+    assert "layout" not in text
+
+
+def test_a_decision_can_be_logged_whole(mind, monkeypatch, tmp_path):
+    path = tmp_path / "decisions.jsonl"
+    monkeypatch.setenv("WAI_DECISION_LOG", str(path))
+
+    class Socket:
+        async def send(self, _text):
+            pass
+
+    from worldai_mind.ledger import Ledger
+
+    asyncio.run(Session(Socket(), Ledger()).handle_decide(REQUEST))
+    line = json.loads(path.read_text())
+    assert line["actor"] == "w" and line["answer"]["choice"]["action"] == "watch" and line["usage"]["output_tokens"] == 7
+    assert dict(line["prompt"])["brief"] == "You are the World." and "schema" in line and line["reported"]["usage"]["input_tokens"] == 10

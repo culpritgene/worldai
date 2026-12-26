@@ -16,6 +16,9 @@ class Mind(ABC):
     def __init__(self, actor_id: str) -> None:
         self.actor_id = actor_id
         self.memory: list[dict[str, Any]] = []
+        # What the last decision was made of, for the decision log: the texts that
+        # were sent, by part, and whatever the model reported. Never read back.
+        self.trace: dict[str, Any] = {}
 
     def perceive(self, events: list[dict[str, Any]]) -> None:
         """The only way memory grows. Anything else a mind wants to keep must go

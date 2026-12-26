@@ -11,6 +11,7 @@ const STUCK_MOVE_M := 0.1
 const WAYPOINT_M := 0.25
 
 var default_arrive_m: float = 1.0
+var timeout_s: float = WaiBehaviorHost.DEFAULT_TIMEOUT_S
 
 var _speed := 0.0
 var _arrive := 0.0
@@ -35,21 +36,21 @@ func spec() -> Dictionary:
 
 
 func check(a: Dictionary) -> String:
-	if a.has("target"):
-		if typeof(a["target"]) != TYPE_STRING or not host.world.has_entity(a["target"]):
-			return "unknown target %s" % [a["target"]]
-		if a["target"] == host.actor_id:
-			return "target is yourself"
-	elif not (_is_num(a.get("x")) and _is_num(a.get("z"))):
-		return "give a target entity id, or both x and z"
+	var why := check_place(a)
+	if why != "":
+		return why
 	return check_adjust(a)
 
 
 func check_adjust(a: Dictionary) -> String:
 	for k: String in ["speed", "arrive_distance"]:
-		if a.has(k) and (not _is_num(a[k]) or float(a[k]) <= 0.0):
+		if a.has(k) and (not is_num(a[k]) or float(a[k]) <= 0.0):
 			return "%s must be a positive number" % k
 	return ""
+
+
+func default_timeout_s() -> float:
+	return timeout_s
 
 
 func begin() -> void:
@@ -109,9 +110,7 @@ func progress() -> Dictionary:
 
 
 func _goal() -> Vector3:
-	if args.has("target"):
-		return host.world.position_of(args["target"])
-	return Vector3(float(args["x"]), host.body.global_position.y, float(args["z"]))
+	return place(args)
 
 
 func _replan() -> void:
@@ -122,7 +121,3 @@ func _replan() -> void:
 
 static func _flat(v: Vector3) -> Vector3:
 	return Vector3(v.x, 0.0, v.z)
-
-
-static func _is_num(v: Variant) -> bool:
-	return typeof(v) in [TYPE_INT, TYPE_FLOAT]

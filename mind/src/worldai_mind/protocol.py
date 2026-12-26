@@ -75,6 +75,7 @@ class Decide(_Msg):
     budget: Budget | None = None
     behaviors: list[ActionSpec] = []
     running_behavior: str | None = None
+    other_actions: list[ActionSpec] = []
 
 
 class Intent(_Msg):
@@ -95,6 +96,23 @@ class Cancel(_Msg):
     decision_id: str
 
 
+class Health(_Msg):
+    """Is the mind behind this actor reachable? deep: make a minimal model call too."""
+
+    type: Literal["health"] = "health"
+    actor_id: str
+    mind: str
+    deep: bool
+
+
+class HealthOk(_Msg):
+    type: Literal["health_ok"] = "health_ok"
+    actor_id: str
+    deep: bool
+    ok: bool
+    detail: str
+
+
 class Error(_Msg):
     type: Literal["error"] = "error"
     message: str
@@ -112,7 +130,7 @@ class Pong(_Msg):
 
 
 Message = Annotated[
-    Union[Hello, HelloOk, Decide, Intent, Perceive, Cancel, Error, Ping, Pong],
+    Union[Hello, HelloOk, Decide, Intent, Perceive, Cancel, Health, HealthOk, Ping, Pong, Error],
     Field(discriminator="type"),
 ]
 _adapter: TypeAdapter[Message] = TypeAdapter(Message)

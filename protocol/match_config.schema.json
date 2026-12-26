@@ -336,11 +336,11 @@
           },
           "mind": {
             "type": "string",
-            "description": "Mind kind in the service: random_legal (built), claude (pilot PR), Claude Code over MCP (next), Codex and Antigravity (later).",
+            "description": "Mind kind in the service, optionally with a model after a colon: random_legal, llm (Claude API), claude_code:opus (the signed-in Claude Code command). Codex and Antigravity later.",
             "x-switch": {
               "label": "Mind or model behind it",
               "ease": "toggle",
-              "status": "pr2",
+              "status": "built",
               "answer": 9
             }
           },
@@ -376,6 +376,16 @@
         "ease": "fixed",
         "status": "built",
         "answer": 10
+      }
+    },
+    "game": {
+      "type": "object",
+      "description": "Switches that belong to one game. Each game documents its own, e.g. godot/games/golf/README.md.",
+      "x-switch": {
+        "label": "Game's own switches",
+        "ease": "toggle",
+        "status": "built",
+        "answer": 8
       }
     }
   }

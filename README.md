@@ -37,6 +37,10 @@ tools/run_pilot.sh          # Claude decides; needs `ant auth login` or ANTHROPI
 
 Opening `godot/` in the editor and pressing Play runs the scripted version. Each run writes its event log under Godot's user data folder, and the path is printed at the end.
 
+### Golf against an AI, with an AI running the world
+
+`tools/play_golf.sh` starts a golf match on foot against an AI golfer you can talk to, while a second AI may change the course, the weather and the rules between holes. Both run on a signed-in Claude Code. See [godot/games/golf](godot/games/golf/README.md).
+
 ## Getting the reference repos
 
 ```sh

@@ -36,6 +36,10 @@ var sim_time: float = 0.0
 ## While an actor's mind is unreachable: false = fall back at once,
 ## true = hold its decision open until it is back (lockstep timeout still applies).
 var pause_when_unreachable: bool = false
+## Real time in lockstep, for filming: wait for open decisions right here, without
+## letting the engine draw frames in which nothing moves. Called again and again
+## meanwhile; it must keep the connection to the minds going.
+var wait_in_place := Callable()
 var _rng := RandomNumberGenerator.new()
 var _decision_counter := 0
 var _running := false
@@ -107,8 +111,20 @@ func submit(intent: WaiIntent, actor_id: String, source: String = "behavior") ->
 		commit(WaiEvent.make("intent.rejected", {"intent": intent.to_dict(), "reason": reason, "source": source}, actor_id, [actor_id]))
 		return reason
 	commit(WaiEvent.make("intent.submitted", {"intent": intent.to_dict(), "source": source}, actor_id, [actor_id]))
+	if intent.speech != "":
+		commit(WaiEvent.make("actor.said", {"text": intent.speech}, actor_id))
 	_execute(actor_id, intent)
 	return ""
+
+
+## Real time: ask this actor again as soon as it is free.
+func wake(actor_id: String) -> void:
+	_wake_at[actor_id] = sim_time
+
+
+## Real time: is a decision of this actor still open or about to be asked?
+func is_deciding(actor_id: String) -> bool:
+	return _open.has(actor_id) or sim_time >= float(_wake_at.get(actor_id, INF))
 
 
 func _run_turns() -> String:
@@ -127,11 +143,14 @@ func _run_turns() -> String:
 func _run_realtime() -> String:
 	var dt := 1.0 / Engine.physics_ticks_per_second
 	for id in actor_order:
-		_wake_at[id] = 0.0
+		_wake_at[id] = ruleset.first_wake_s(id)
 	var reason := "rules"
 	while not ruleset.is_over(state):
 		await get_tree().physics_frame
 		_service_decisions()
+		while time_mode == TimeMode.LOCKSTEP and wait_in_place.is_valid() and not _open.is_empty():
+			wait_in_place.call()
+			_service_decisions()
 		if time_mode == TimeMode.LOCKSTEP and not _open.is_empty():
 			continue  # the world holds still while minds think
 		tick += 1
@@ -191,7 +210,7 @@ func _service_decisions() -> void:
 ## (a rejection, a behaviour that ends at once) can still pull it earlier.
 func _answer(req: WaiDecisionRequest) -> void:
 	var intent := req.intent
-	_wake_at[req.actor_id] = sim_time + (intent.wake_after_ms / 1000.0 if intent.wake_after_ms > 0 else ruleset.default_wake_s())
+	_wake_at[req.actor_id] = sim_time + (intent.wake_after_ms / 1000.0 if intent.wake_after_ms > 0 and ruleset.may_go_on(req.actor_id) else ruleset.default_wake_s())
 	var reason := _check(req, intent)
 	if reason != "":
 		commit(WaiEvent.make("intent.rejected", {"decision_id": req.decision_id, "intent": intent.to_dict(), "reason": reason}, req.actor_id, [req.actor_id]))
@@ -224,6 +243,10 @@ func _ask(actor: WaiActor, deadline_ms: int) -> WaiDecisionRequest:
 	req.decision_id = "d%d" % _decision_counter
 	req.actor_id = id
 	req.actions = ruleset.available_actions(id, state)
+	var offered := req.action_names()
+	for spec in ruleset.all_actions(id):
+		if not spec["name"] in offered:
+			req.other_actions.append(spec)
 	if actor.behaviors:
 		for spec in actor.behaviors.specs():
 			if actor.role and actor.role.allows(spec["name"]):
@@ -237,10 +260,25 @@ func _ask(actor: WaiActor, deadline_ms: int) -> WaiDecisionRequest:
 	actor.decisions_made += 1
 	var unreachable := actor.controller != null and not actor.controller.is_reachable()
 	if actor.controller and not over_budget and not (unreachable and not pause_when_unreachable):
-		actor.controller.decide(req)
+		_hand_over(actor, req)
 	else:
 		req.close()
 	return req
+
+
+## Give the request to the mind, with a picture if this actor has eyes.
+func _hand_over(actor: WaiActor, req: WaiDecisionRequest) -> void:
+	if actor.eyes and actor.controller.takes_pictures():
+		var file := req.decision_id + ".jpg"
+		var picture := await actor.eyes.see(file)
+		if req.closed:
+			return
+		if not picture.is_empty():
+			if not req.observation.has("parts"):
+				req.observation = {"parts": [{"type": "facts", "facts": req.observation}]}
+			req.observation["parts"].append(picture)
+			commit(WaiEvent.make("actor.saw", {"decision_id": req.decision_id, "picture": file, "caption": picture["caption"]}, actor.actor_id, [actor.actor_id]))
+	actor.controller.decide(req)
 
 
 ## Ask every actor in the step, wait, then validate. Returns actor_id -> WaiIntent.
@@ -286,6 +324,8 @@ func _collect(step: WaiStep) -> Dictionary:
 			if intent == null:
 				continue
 		commit(WaiEvent.make("intent.submitted", {"decision_id": r.decision_id, "intent": intent.to_dict(), "source": source}, r.actor_id, [r.actor_id]))
+		if intent.speech != "":
+			commit(WaiEvent.make("actor.said", {"text": intent.speech}, r.actor_id))
 		if source == "controller" and intent.note != "":
 			commit(WaiEvent.make("mind.note", {"decision_id": r.decision_id, "note": intent.note}, r.actor_id, [r.actor_id]))
 		accepted[r.actor_id] = intent

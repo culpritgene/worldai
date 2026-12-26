@@ -34,6 +34,12 @@ func available_actions(_actor_id: String, _state: WaiWorldState) -> Array[Dictio
 	return []
 
 
+## Everything available_actions() may ever offer this actor. Optional: with it, a mind
+## can keep one conversation open for a whole match while the offers change.
+func all_actions(_actor_id: String) -> Array[Dictionary]:
+	return []
+
+
 ## What this actor knows: built from state and the events it could perceive.
 func observe(_actor_id: String, _state: WaiWorldState, _seen: Array[WaiEvent]) -> Dictionary:
 	return {}
@@ -73,9 +79,22 @@ func wakes(actor_id: String, event: WaiEvent) -> bool:
 	return false
 
 
+## Real-time: when an actor is first asked. INF = not before something wakes it
+## (a person's actor, say, which nobody asks).
+func first_wake_s(_actor_id: String) -> float:
+	return 0.0
+
+
 ## Real-time: seconds until an actor that set no wake_after_ms is asked again.
+## INF = only when something wakes it.
 func default_wake_s() -> float:
 	return 10.0
+
+
+## Real-time: may this actor be asked again just because it wants to be
+## (wake_after_ms)? A game can cap how much an actor does with nobody around.
+func may_go_on(_actor_id: String) -> bool:
+	return true
 
 
 ## Real-time: true when the action needs the actor's body, so the mind may not

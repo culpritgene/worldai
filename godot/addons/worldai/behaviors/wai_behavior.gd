@@ -27,6 +27,11 @@ func check(_args: Dictionary) -> String:
 	return ""
 
 
+## How long it may run when the mind sets no timeout_s.
+func default_timeout_s() -> float:
+	return WaiBehaviorHost.DEFAULT_TIMEOUT_S
+
+
 func begin() -> void:
 	pass
 
@@ -52,6 +57,29 @@ func end() -> void:
 ## Small JSON-safe dict for throttled progress reports.
 func progress() -> Dictionary:
 	return {}
+
+
+## Many behaviours take a place: an entity (`target`) or a point (`x`, `z`).
+static func names_place(a: Dictionary) -> bool:
+	return a.has("target") or a.has("x") or a.has("z")
+
+
+func check_place(a: Dictionary) -> String:
+	if a.has("target"):
+		if typeof(a["target"]) != TYPE_STRING or not host.world.has_entity(a["target"]):
+			return "unknown target %s" % [a["target"]]
+		return "target is yourself" if a["target"] == host.actor_id else ""
+	return "" if is_num(a.get("x")) and is_num(a.get("z")) else "give a target entity id, or both x and z"
+
+
+func place(a: Dictionary) -> Vector3:
+	if a.has("target"):
+		return host.world.position_of(a["target"])
+	return Vector3(float(a["x"]), host.body.global_position.y, float(a["z"]))
+
+
+static func is_num(v: Variant) -> bool:
+	return typeof(v) in [TYPE_INT, TYPE_FLOAT] and is_finite(float(v))
 
 
 func finish(result: Dictionary = {}) -> void:

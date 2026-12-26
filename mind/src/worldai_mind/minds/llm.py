@@ -20,7 +20,7 @@ import os
 from typing import Any
 
 from ..protocol import ActionSpec, Decide, IntentBody, Limits, Usage
-from .base import Mind
+from .base import Mind, pictures
 
 log = logging.getLogger("worldai.mind.llm")
 
@@ -127,6 +127,8 @@ def render_observation(request: Decide, journal: list[str]) -> str:
             events = part.get("events") or []
             lines = "\n".join("- " + json.dumps(e, sort_keys=True) for e in events) or "- nothing"
             out.append("Since you last decided:\n" + lines)
+        elif kind == "image":
+            out.append("The attached picture is what you see now. " + str(part.get("caption", "")))
         else:
             out.append(json.dumps(part, sort_keys=True))
     out.append("Your body is running: " + (request.running_behavior or "nothing (idle)"))
@@ -165,7 +167,7 @@ class LLMMind(Mind):
             # If the model declines, the API retries on a fallback model in the same call.
             betas=["server-side-fallback-2026-07-01"],
             fallbacks="default",
-            messages=[{"role": "user", "content": render_observation(request, self.journal)}],
+            messages=[{"role": "user", "content": [*pictures(request), {"type": "text", "text": render_observation(request, self.journal)}]}],
         )
         usage = _usage(self.model, response.usage)
         thought = " ".join(b.text for b in response.content if b.type == "text").strip()

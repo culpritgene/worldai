@@ -21,6 +21,16 @@ func on_perceive(_event: WaiEvent) -> void:
 	pass
 
 
+## The runtime stopped waiting for this decision.
+func cancel(_decision_id: String) -> void:
+	pass
+
+
+## Can the mind behind this controller use a picture?
+func takes_pictures() -> bool:
+	return false
+
+
 ## Short label written into logs ("script", "llm", "human", ...).
 func kind() -> String:
 	return "none"

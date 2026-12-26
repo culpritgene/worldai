@@ -30,6 +30,12 @@
     },
     {
       "$ref": "#/$defs/pong"
+    },
+    {
+      "$ref": "#/$defs/health"
+    },
+    {
+      "$ref": "#/$defs/health_ok"
     }
   ],
   "$defs": {
@@ -203,7 +209,8 @@
           "description": "Which mind configuration drives this actor, e.g. random_legal or a named persona."
         },
         "observation": {
-          "type": "object"
+          "type": "object",
+          "description": "Usually {parts: [...]}. Part types: text {text}; facts {facts}; events {events}; image {media_type, data (base64), caption}. A mind that cannot use a part type may skip it."
         },
         "actions": {
           "type": "array",
@@ -230,6 +237,13 @@
         "running_behavior": {
           "type": "string",
           "description": "Behaviour holding the actor's body right now, if any. adjust and stop apply to it."
+        },
+        "other_actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/action_spec"
+          },
+          "description": "Actions this actor cannot take now but may be offered at other moments. A mind that keeps one session open can prepare for them; choosing one now is refused."
         }
       }
     },
@@ -373,6 +387,60 @@
         "max_distance_m": {
           "type": "number",
           "exclusiveMinimum": 0
+        }
+      }
+    },
+    "health": {
+      "type": "object",
+      "description": "Is the mind behind this actor reachable? shallow: the service answers. deep: the mind also makes a minimal round trip to its model.",
+      "required": [
+        "type",
+        "actor_id",
+        "mind",
+        "deep"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "health"
+        },
+        "actor_id": {
+          "type": "string"
+        },
+        "mind": {
+          "type": "string"
+        },
+        "deep": {
+          "type": "boolean"
+        }
+      }
+    },
+    "health_ok": {
+      "type": "object",
+      "required": [
+        "type",
+        "actor_id",
+        "deep",
+        "ok",
+        "detail"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "health_ok"
+        },
+        "actor_id": {
+          "type": "string"
+        },
+        "deep": {
+          "type": "boolean"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "detail": {
+          "type": "string",
+          "description": "Latency when ok, else the reason."
         }
       }
     }

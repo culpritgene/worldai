@@ -12,8 +12,9 @@ extends RefCounted
 const CELL := 2.0
 const TEE_RADIUS := 3.5
 const BUCKET := 24.0
-const SURFACES: PackedStringArray = ["rough", "fairway", "green", "sand", "water", "ice", "rubber", "tee"]
-const OBJECTS: PackedStringArray = ["tree", "rock", "wall", "bumper"]
+const SURFACES: PackedStringArray = ["rough", "fairway", "green", "sand", "water", "ice", "rubber", "tee",
+	"mud", "gravel", "lava", "boost", "deep_rough"]  # the shader counts on this order
+const OBJECTS: PackedStringArray = ["tree", "rock", "wall", "bumper", "log", "ramp", "fan", "windmill", "portal"]
 ## grip: rolling friction. bounce: speed kept against the ground. slide: speed kept along it.
 ## power: how much of a full shot this lie allows.
 const SURFACE := {
@@ -25,7 +26,25 @@ const SURFACE := {
 	"ice": {"grip": 0.018, "bounce": 0.45, "slide": 0.97, "power": 0.9},
 	"rubber": {"grip": 0.22, "bounce": 0.96, "slide": 0.95, "power": 1.0},
 	"tee": {"grip": 0.22, "bounce": 0.30, "slide": 0.62, "power": 1.0},
+	"mud": {"grip": 1.6, "bounce": 0.02, "slide": 0.12, "power": 0.55},
+	"gravel": {"grip": 0.45, "bounce": 0.50, "slide": 0.80, "power": 0.75},
+	"lava": {"grip": 1.0, "bounce": 0.0, "slide": 0.0, "power": 1.0},
+	"boost": {"grip": 0.10, "bounce": 0.35, "slide": 0.90, "power": 1.0},
+	"deep_rough": {"grip": 0.85, "bounce": 0.10, "slide": 0.35, "power": 0.6},
 }
+const SURFACE_NOTES := {
+	"mud": "stops a ball dead", "gravel": "bounces it off in odd directions", "lava": "burns it: costs what water costs", "water": "swallows it",
+	"boost": "a belt that drives a rolling ball along its arrows", "deep_rough": "grabs ball and club", "ice": "hardly slows it", "rubber": "bounces it high", "sand": "kills distance",
+}
+const RAMP_RISE := 0.45     # height of a ramp per metre of its length
+const FAN_TOP := 28.0       # how high the wind of a fan reaches
+const HUB := 0.70           # height of a windmill's axle, and length of its blades, per metre of its height
+const BLADE := 0.75
+
+const GREEN := {"surface": "green"}
+const TEE := {"surface": "tee"}
+const FAIRWAY := {"surface": "fairway"}
+const ROUGH := {"surface": "rough"}
 
 var layout: Dictionary
 var low: Vector2   # corners of the map
@@ -133,23 +152,46 @@ func slope(along: float, right: float) -> Vector2:
 
 
 func surface(along: float, right: float) -> String:
+	return patch(along, right)["surface"]
+
+
+## Ground that takes a ball away, and that nobody can stand in.
+static func swallows_ball(kind: String) -> bool:
+	return kind in ["water", "lava"]
+
+
+static func blade_angle(clock: float) -> float:
+	return clock * 0.9
+
+
+## The push of all fans at a point, as a direction on the map. up: metres above the ground.
+func fan_wind(pos: Vector3, up: float) -> Vector2:
+	var sum := Vector2.ZERO
+	for o: Dictionary in objects_near(pos.x, pos.z):
+		if o["object"] == "fan" and up < FAN_TOP and Vector2(pos.x - o["along"], pos.z - o["right"]).length() < float(o["size"]):
+			sum += Vector2.from_angle(deg_to_rad(o.get("toward_deg", 0.0)))
+	return sum
+
+
+## The surface here, with the paint that made it, if any: {"surface", "toward_deg"?, ...}.
+func patch(along: float, right: float) -> Dictionary:
 	var p := Vector2(along, right)
 	for i in range(paints.size() - 1, -1, -1):
 		var f := paints[i]
 		var dx: float = along - f["along"]
 		var dy: float = right - f["right"]
 		if dx * dx + dy * dy <= f["radius"] * f["radius"]:
-			return f["surface"]
-	var found := "rough"
+			return f
+	var found := ROUGH
 	for a in _areas:
 		if p.distance_to(a["centre"]) > a["reach"]:
 			continue
 		if p.distance_to(a["green"]) <= a["green_radius"]:
-			return "green"
+			return GREEN
 		if p.distance_to(a["tee"]) <= TEE_RADIUS:
-			return "tee"
-		if found == "rough" and line_distance(a["line"], p) <= a["half"]:
-			found = "fairway"
+			return TEE
+		if found == ROUGH and line_distance(a["line"], p) <= a["half"]:
+			found = FAIRWAY
 	return found
 
 
@@ -160,6 +202,23 @@ static func line_distance(line: PackedVector2Array, p: Vector2) -> float:
 	return best
 
 
+func portal_at(p: Vector2) -> bool:
+	return exit_from(p) != Vector2.INF
+
+
+## Where a portal at this point leads, or Vector2.INF when there is none.
+func exit_from(p: Vector2, share: float = 1.0) -> Vector2:
+	for o: Dictionary in objects_near(p.x, p.y):
+		if o["object"] == "portal":
+			var a := Vector2(o["along"], o["right"])
+			var b := Vector2(o["exit_along"], o["exit_right"])
+			if p.distance_to(a) < float(o["size"]) * share:
+				return b
+			if p.distance_to(b) < float(o["size"]) * share:
+				return a
+	return Vector2.INF
+
+
 ## Objects that could be within a few metres of this point.
 func objects_near(along: float, right: float) -> Array:
 	return _buckets.get(Vector2i(floori(along / BUCKET), floori(right / BUCKET)), [])
@@ -167,22 +226,30 @@ func objects_near(along: float, right: float) -> Array:
 
 func _bucket(o: Dictionary) -> void:
 	var r := reach_of(o) + 1.0
-	for i in range(floori((o["along"] - r) / BUCKET), floori((o["along"] + r) / BUCKET) + 1):
-		for j in range(floori((o["right"] - r) / BUCKET), floori((o["right"] + r) / BUCKET) + 1):
-			_buckets.get_or_add(Vector2i(i, j), []).append(o)
+	var places := [Vector2(o["along"], o["right"])]
+	if o["object"] == "portal":
+		places.append(Vector2(o["exit_along"], o["exit_right"]))
+	for p: Vector2 in places:
+		for i in range(floori((p.x - r) / BUCKET), floori((p.x + r) / BUCKET) + 1):
+			for j in range(floori((p.y - r) / BUCKET), floori((p.y + r) / BUCKET) + 1):
+				var here: Array = _buckets.get_or_add(Vector2i(i, j), [])
+				if not here.has(o):
+					here.append(o)
 
 
 ## How far from its centre an object can touch something.
 static func reach_of(o: Dictionary) -> float:
 	match o["object"]:
 		"tree": return float(o["size"]) * 0.32
-		"wall": return float(o["size"]) * 0.5 + 0.4
+		"wall", "log": return float(o["size"]) * 0.5 + 0.5
+		"ramp": return float(o["size"]) * 0.7
+		"windmill": return float(o["size"]) * 0.75
 	return float(o["size"])
 
 
 ## Can a person stand here?
 func walkable(p: Vector2) -> bool:
-	if not inside(p.x, p.y) or surface(p.x, p.y) == "water":
+	if not inside(p.x, p.y) or swallows_ball(surface(p.x, p.y)):
 		return false
 	for o: Dictionary in objects_near(p.x, p.y):
 		var d := p - Vector2(o["along"], o["right"])
@@ -190,7 +257,12 @@ func walkable(p: Vector2) -> bool:
 			"tree":
 				if d.length() < float(o["size"]) * 0.05 + 0.4:
 					return false
-			"wall":
+			"ramp", "portal":
+				pass
+			"fan", "windmill":
+				if d.length() < (0.9 if o["object"] == "fan" else float(o["size"]) * 0.09 + 0.5):
+					return false
+			"wall", "log":
 				var t := d.rotated(-deg_to_rad(o.get("angle_deg", 0.0)))
 				if absf(t.y) < float(o["size"]) * 0.5 + 0.4 and absf(t.x) < 0.8:
 					return false
@@ -241,7 +313,7 @@ func _build_heights() -> void:
 				if d < f["radius"]:
 					_heights[k] += float(f["height"]) * (0.5 + 0.5 * cos(d / float(f["radius"]) * PI)))
 	for f in paints:
-		if f["surface"] == "water":
+		if swallows_ball(f["surface"]):
 			var c := Vector2(f["along"], f["right"])
 			var level := height(c.x, c.y) - 0.5
 			_blend(c, maxf(f["radius"] - 2.0, 0.5), f["radius"] + 8.0, func(_p: Vector2) -> float: return level)

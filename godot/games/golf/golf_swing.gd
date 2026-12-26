@@ -2,7 +2,7 @@ class_name GolfSwing
 extends WaiBehavior
 ## Swing a club anywhere, in any direction. If your own ball lies within reach
 ## and it is your turn, that is a stroke, judged by the rules. Otherwise the club
-## moves nothing: it passes through other balls and people, who can see it.
+## moves no ball, but a creature of the World's in its way feels it.
 
 enum Stage { SETTLE, BACK, DOWN, THROUGH }
 
@@ -26,12 +26,14 @@ static func make(p_rules: GolfRules, p_state: WaiWorldState) -> GolfSwing:
 func spec() -> Dictionary:
 	return {
 		"name": "swing",
-		"description": "Swing a club where you stand, towards an entity (target) or a point (x, z), or the way you face. With your ball within %.1f m on your turn it is a stroke; anywhere else it is only a swing, for show or practice." % REACH_M,
+		"description": "Swing a club where you stand, towards an entity (target) or a point (x, z), or the way you face. With your ball within %.1f m on your turn it is a stroke; anywhere else it moves no ball, but it hits a creature within reach." % REACH_M,
 		"args": {"type": "object", "additionalProperties": false, "required": ["club", "power"], "properties": {
 			"club": {"type": "string", "enum": Array(GolfPhysics.CLUB_NAMES)},
 			"power": {"type": "number", "minimum": 0.01, "maximum": 1},
 			"target": {"type": "string"}, "x": {"type": "number"}, "z": {"type": "number"},
 			"aim_deg": {"type": "number", "minimum": -180, "maximum": 180, "description": "Turn the direction by this much; positive is to the right."},
+			"spin": {"type": "number", "minimum": -1, "maximum": 1, "description": "1 is full backspin (higher, stops short or draws back), -1 full topspin (lower, runs on). Default 0."},
+			"curve": {"type": "number", "minimum": -1, "maximum": 1, "description": "Bends the flight: 1 to the right, -1 to the left. Default 0."},
 		}},
 	}
 
@@ -43,7 +45,17 @@ func check(a: Dictionary) -> String:
 		return "power must be between 0 and 1"
 	if a.has("aim_deg") and not is_num(a["aim_deg"]):
 		return "aim_deg must be a number"
+	var why := shape_problem(a)
+	if why != "":
+		return why
 	return check_place(a) if names_place(a) else ""
+
+
+static func shape_problem(a: Dictionary) -> String:
+	for k: String in ["spin", "curve"]:
+		if a.has(k) and not (is_num(a[k]) and absf(a[k]) <= 1.0):
+			return "%s must be between -1 and 1" % k
+	return ""
 
 
 func begin() -> void:
@@ -91,7 +103,8 @@ func _impact() -> void:
 	if _at_ball and rules.turn(state) == host.actor_id:
 		var line := (rules.course(state).cup - GolfRules.ball_at(state, host.actor_id)).angle()
 		var why: String = host.submit.call(WaiIntent.make("swing", {
-			"club": args["club"], "power": args["power"], "aim_deg": rad_to_deg(wrapf(_heading - line, -PI, PI))}))
+			"club": args["club"], "power": args["power"], "aim_deg": rad_to_deg(wrapf(_heading - line, -PI, PI)),
+			"spin": args.get("spin", 0.0), "curve": args.get("curve", 0.0)}))
 		if why != "":
 			fail("rejected", {"why": why})
 		return

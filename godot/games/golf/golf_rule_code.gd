@@ -1,14 +1,12 @@
 class_name GolfRuleCode
 extends RefCounted
-## Rules the world agent writes as code while the match runs ("laws").
+## Rules of flight the world agent writes as code while the match runs ("laws").
 ##
-## A law is a trigger, an optional condition and a few assignments, each a Godot
+## A law is a trigger, an optional condition and a few assignments, each one
 ## expression: {trigger: "bounce", when: "surface == 'sand'", set: {v_up: "v_up * 3"}}.
-## The expressions are parsed by Godot's Expression class, but only after every
-## name in them was checked against a whitelist, so a law can read the listed
-## variables, call the listed math functions and write the listed outputs, and
-## nothing else: no engine objects, no files, no methods.
-## Laws never learn whose ball it is, so they apply to both golfers alike.
+## They run in WaiSandboxCode, so a law can read the listed variables, call the
+## built-in maths and write the listed outputs, and nothing else.
+## Laws never learn whose ball it is, so they apply to all golfers alike.
 
 const TRIGGERS := {
 	"launch": "once, as the ball leaves the club",
@@ -23,17 +21,12 @@ const INPUTS: PackedStringArray = [
 const INPUT_HELP := "t (seconds since launch), along, right (position, m), height (above ground, m), v_along, v_right, v_up, speed (m/s), cup_along, cup_right, dist (to the cup, m), surface (text), bounces, strokes (this golfer, this hole, including this one), behind (strokes this golfer trails by in the match, negative when leading)"
 const FLIGHT_OUTPUTS: PackedStringArray = ["v_along", "v_right", "v_up"]
 const REST_OUTPUTS: PackedStringArray = ["along", "right", "penalty"]
-const FUNCTIONS: PackedStringArray = [
-	"sin", "cos", "tan", "atan2", "sqrt", "pow", "exp", "abs", "sign", "min", "max",
-	"clamp", "floor", "ceil", "round", "fmod", "lerp",
-]
-const WORDS: PackedStringArray = ["and", "or", "not", "if", "else", "true", "false", "PI", "TAU"]
 const MAX_CHARS := 240
 const MAX_SPEED := 120.0
 
 var law: Dictionary
-var _when: Expression
-var _set: Dictionary = {}  # output -> Expression
+var _when: WaiSandboxCode
+var _set: Dictionary = {}  # output -> WaiSandboxCode
 
 
 ## "" when the law may be used, else what is wrong with it.
@@ -47,10 +40,11 @@ static func problem(p_law: Dictionary) -> String:
 	for k: Variant in sets:
 		if not str(k) in outputs:
 			return "%s cannot be set on %s; only %s" % [k, p_law["trigger"], ", ".join(outputs)]
-	var sources: Array = [str(p_law.get("when", ""))]
-	sources.append_array((sets as Dictionary).values())
+	var sources: Array = (sets as Dictionary).values()
+	if str(p_law.get("when", "")).strip_edges() != "":
+		sources.append(p_law["when"])
 	for src: Variant in sources:
-		var why := _source_problem(str(src))
+		var why := "longer than %d characters" % MAX_CHARS if str(src).length() > MAX_CHARS else WaiSandboxCode.expression(str(src), INPUTS).error
 		if why != "":
 			return "'%s': %s" % [src, why]
 	var compiled := compile(p_law)
@@ -67,12 +61,9 @@ static func compile(p_law: Dictionary) -> GolfRuleCode:
 	var c := GolfRuleCode.new()
 	c.law = p_law
 	if str(p_law.get("when", "")).strip_edges() != "":
-		c._when = Expression.new()
-		c._when.parse(str(p_law["when"]), INPUTS)
+		c._when = WaiSandboxCode.expression(str(p_law["when"]), INPUTS)
 	for k: String in p_law["set"]:
-		var e := Expression.new()
-		e.parse(str(p_law["set"][k]), INPUTS)
-		c._set[k] = e
+		c._set[k] = WaiSandboxCode.expression(str(p_law["set"][k]), INPUTS)
 	return c
 
 
@@ -82,40 +73,15 @@ func run(inputs: Dictionary) -> Variant:
 	for i in INPUTS:
 		values.append(inputs[i])
 	if _when:
-		var cond: Variant = _when.execute(values, null, false)
-		if _when.has_execute_failed():
+		var cond: Variant = _when.run("_", values)
+		if _when.error != "":
 			return null
 		if not cond:
 			return {}
 	var out := {}
 	for k: String in _set:
-		var e: Expression = _set[k]
-		var v: Variant = e.execute(values, null, false)
-		if e.has_execute_failed() or not (typeof(v) in [TYPE_FLOAT, TYPE_INT, TYPE_BOOL]) or not is_finite(float(v)):
+		var v: Variant = (_set[k] as WaiSandboxCode).run("_", values)
+		if not (typeof(v) in [TYPE_FLOAT, TYPE_INT, TYPE_BOOL]):
 			return null
 		out[k] = float(v)
 	return out
-
-
-static func _source_problem(src: String) -> String:
-	if src.length() > MAX_CHARS:
-		return "longer than %d characters" % MAX_CHARS
-	var strings := RegEx.create_from_string("'[A-Za-z_ ]*'|\"[A-Za-z_ ]*\"")
-	var bare := strings.sub(src, " 0 ", true)
-	var allowed := RegEx.create_from_string("^[A-Za-z0-9_+\\-*/%<>=!&|(),.\\s]*$")
-	if allowed.search(bare) == null:
-		return "uses a character that is not allowed"
-	if RegEx.create_from_string("\\.\\s*[A-Za-z_]").search(bare):
-		return "member access is not allowed"
-	for m in RegEx.create_from_string("(?<![0-9.A-Za-z_])[A-Za-z_][A-Za-z0-9_]*").search_all(bare):
-		var word := m.get_string()
-		var is_call := bare.substr(m.get_end()).strip_edges().begins_with("(")
-		if is_call and not (word in FUNCTIONS or word in WORDS):
-			return "%s() is not an allowed function" % word
-		if not is_call and not (word in INPUTS or word in WORDS):
-			return "%s is not a known variable" % word
-	if src.strip_edges() != "":
-		var e := Expression.new()
-		if e.parse(src, INPUTS) != OK:
-			return e.get_error_text()
-	return ""

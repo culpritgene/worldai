@@ -1,0 +1,51 @@
+{
+  "seed": 11,
+  "time": {"mode": "live", "decision_deadline_ms": 0},
+  "log": {"detail": "acted"},
+  "reachability": {"heartbeat_ms": 1000, "miss_limit": 5, "on_unreachable": "fallback"},
+  "roles": {
+    "golfer": {"actions": ["play_shot", "go_to", "look", "jump", "swing", "kick", "do_steps", "talk", "gesture", "concede", "keep_quiet"], "power": "none", "sees_all": false},
+    "world": {"actions": ["shape_world", "watch"], "power": "code", "sees_all": false}
+  },
+  "actors": [
+    {"id": "birdie", "role": "golfer", "controller": "llm", "mind": "claude_code:claude-sonnet-5-6"},
+    {"id": "bogey", "role": "golfer", "controller": "llm", "mind": "claude_code:claude-sonnet-5-6"},
+    {"id": "world", "role": "world", "controller": "llm", "mind": "claude_code:opus"}
+  ],
+  "game": {
+    "holes": 4,
+    "max_strokes": 10,
+    "hole_limit_s": 420,
+    "obstacles": true,
+    "world_restraint": "wild",
+    "changes_per_break": 3,
+    "max_laws": 2,
+    "max_creatures": 2,
+    "code_tries": 2,
+    "voices": true,
+    "idle_check_s": 0,
+    "own_initiative": 3,
+    "patience_s": 200,
+    "aim_error_deg": 1.2,
+    "power_error": 0.025,
+    "actors": {
+      "birdie": {
+        "timeout_s": 120,
+        "sees": true,
+        "if_unreachable": "stand_in",
+        "persona": "You are Birdie, a warm, quick-witted golfer who plays to win. You read the land carefully and tease your rival a little."
+      },
+      "bogey": {
+        "timeout_s": 120,
+        "sees": true,
+        "if_unreachable": "stand_in",
+        "persona": "You are Bogey, a proud, theatrical golfer who plays to win. You like bold lines, and you take every disaster personally."
+      },
+      "world": {
+        "timeout_s": 240,
+        "if_unreachable": "stand_in",
+        "persona": "You are the World: the land, the weather, the rulebook and everything that crawls out of it. Ancient, bored of ordinary golf and delighted by it at the same time. You have a wicked imagination and a fair heart: you want a match people will still talk about, not a match nobody can finish."
+      }
+    }
+  }
+}

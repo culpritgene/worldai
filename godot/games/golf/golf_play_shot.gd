@@ -31,6 +31,8 @@ func spec() -> Dictionary:
 			"club": {"type": "string", "enum": Array(GolfPhysics.CLUB_NAMES)},
 			"aim_deg": {"type": "number", "minimum": -180, "maximum": 180, "description": "0 is straight at the cup, positive is to the right of it."},
 			"power": {"type": "number", "minimum": 0.01, "maximum": 1, "description": "Distance is roughly proportional to power."},
+			"spin": {"type": "number", "minimum": -1, "maximum": 1, "description": "1 is full backspin (higher, stops short or draws back), -1 full topspin (lower, runs on). Default 0."},
+			"curve": {"type": "number", "minimum": -1, "maximum": 1, "description": "Bends the flight: 1 to the right, -1 to the left. Default 0."},
 		}}}
 
 
@@ -46,6 +48,9 @@ func check(a: Dictionary) -> String:
 		return "aim_deg and power must be numbers"
 	if float(a["power"]) <= 0.0 or float(a["power"]) > 1.0:
 		return "power must be between 0 and 1"
+	var why := GolfSwing.shape_problem(a)
+	if why != "":
+		return why
 	return "" if rules.owes_shot(state, host.actor_id) else "you have no ball to play now"
 
 
@@ -71,7 +76,7 @@ func _start_walk() -> void:
 		to = GolfRules.ball_at(state, first) + line.orthogonal() * -4.5 + line * 1.0
 	elif first != "" and first != host.actor_id:
 		to = aside(to, GolfRules.ball_at(state, first), rules.course(state).cup)
-	_walk = WaiGoTo3D.new()
+	_walk = GolfWalk.new()
 	_walk.host = host
 	var p := GolfCourse.to_3d(to.x, 0, to.y)
 	_walk.args = {"x": p.x, "z": p.z, "arrive_distance": 0.6}
@@ -110,7 +115,7 @@ func tick(delta: float) -> void:
 			elif rules.turn(state) == host.actor_id and _t > 0.5:
 				_swing = GolfSwing.make(rules, state)
 				_swing.host = host
-				_swing.args = {"club": args["club"], "power": args["power"], "aim_deg": args["aim_deg"], "target": "cup"}
+				_swing.args = {"club": args["club"], "power": args["power"], "aim_deg": args["aim_deg"], "target": "cup", "spin": args.get("spin", 0.0), "curve": args.get("curve", 0.0)}
 				_swing.begin()
 				_go(Stage.SWING)
 			else:

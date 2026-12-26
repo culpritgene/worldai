@@ -18,6 +18,8 @@ func _run_all() -> void:
 		_test_turns_and_company, _test_world_changes_are_judged, _test_world_acts_between_holes_only,
 		_test_idle_minds_do_not_stall_the_match, _test_world_power_limits_its_changes, _test_guard_covers_a_lost_world,
 		_test_free_moves, _test_going_on_alone_has_a_limit, _test_a_ball_that_comes_back,
+		_test_shaping_and_obstacles, _test_balls_meet_people_and_balls, _test_kicks, _test_creature_code_is_judged, _test_a_creature_at_large, _test_world_mends_its_code,
+		_test_a_broadcast,
 	]
 	var only := OS.get_environment("WAI_TEST")
 	for t in tests:
@@ -218,7 +220,7 @@ func _test_turns_and_company() -> void:
 
 ## A match whose World makes these changes in the first break; returns once it did.
 func _world_break(changes: Array, power: String = "code") -> GolfMatch:
-	var m := _build({"holes": 2, "changes_per_break": 20}, power)
+	var m := _build({"holes": 2, "changes_per_break": 20, "code_tries": 0}, power)
 	(m.runner.actors["world"] as WaiActor).set_controller(WaiScriptController.make(func(r: WaiDecisionRequest) -> WaiIntent:
 		return WaiIntent.make("shape_world", {"changes": changes}) if "shape_world" in r.action_names() else WaiIntent.make("watch")))
 	m.runner.run_match()
@@ -230,7 +232,7 @@ func _test_world_changes_are_judged() -> void:
 	var m := await _world_break([
 		{"op": "raise", "along": 60, "right": 0, "radius": 20, "height": 500},
 		{"op": "paint", "surface": "water", "along": 178, "right": 0, "radius": 10},
-		{"op": "paint", "surface": "lava", "along": 50, "right": 0, "radius": 10},
+		{"op": "paint", "surface": "cheese", "along": 50, "right": 0, "radius": 10},
 		{"op": "place", "object": "wall", "along": 2, "right": 0, "size": 20},
 		{"op": "move_cup", "along": 184, "right": 5},
 		{"op": "move_cup", "along": 10, "right": 5},
@@ -456,3 +458,231 @@ func _test_going_on_alone_has_a_limit() -> void:
 func _test_a_ball_that_comes_back() -> void:
 	_check(GolfRules._came_back(Vector2.ZERO, [[0, 0, 0], [20, 3, 0], [12, 1, 0]]) == 8.0, "rolling back is reported")
 	_check(GolfRules._came_back(Vector2.ZERO, [[0, 0, 0], [20, 3, 0], [19, 1, 0]]) == 0.0, "a small roll back is not worth a word")
+
+
+func _near(a: float, b: float, by: float) -> bool:
+	return absf(a - b) <= by
+
+
+func _course_with(features: Array) -> GolfCourse:
+	var layout := _flat().layout.duplicate(true)
+	layout["features"] = features
+	return GolfCourse.build(layout)
+
+
+func _test_shaping_and_obstacles() -> void:
+	var shot := {"club": "iron8", "aim_deg": 0.0, "power": 0.8}
+	var plain := GolfPhysics.fly(_flat(), Vector2.ZERO, shot, _env())
+	var right := GolfPhysics.fly(_flat(), Vector2.ZERO, shot.merged({"curve": 1.0}), _env())
+	var left := GolfPhysics.fly(_flat(), Vector2.ZERO, shot.merged({"curve": -1.0}), _env())
+	_check(right["end"][1] > 4.0 and _near(right["end"][1], -left["end"][1], 0.5), "curve bends both ways alike: %s %s" % [right["end"], left["end"]])
+	var chip := {"club": "wedge", "aim_deg": 0.0, "power": 0.5}
+	var soft := GolfPhysics.fly(_flat(), Vector2.ZERO, chip.merged({"spin": 1.0}), _env())
+	var hot := GolfPhysics.fly(_flat(), Vector2.ZERO, chip.merged({"spin": -1.0}), _env())
+	_check(soft["end"][0] - soft["carry"] < 1.5 and hot["end"][0] - hot["carry"] > 5.0, "backspin stops, topspin runs: %s/%s %s/%s" % [soft["carry"], soft["end"][0], hot["carry"], hot["end"][0]])
+	_check(GolfPhysics.lie_power("sand_wedge", "sand") > 2.0 * GolfPhysics.lie_power("driver", "sand"), "clubs differ in sand")
+	var roll := {"club": "putter", "aim_deg": 0.0, "power": 1.0}
+	var free: float = GolfPhysics.fly(_flat(), Vector2.ZERO, roll, _env())["end"][0]
+	var put := func(kind: String, more: Dictionary) -> Dictionary:
+		var f := {"op": "paint" if kind in GolfCourse.SURFACES else "place", "along": 6.0, "right": 0.0, "id": 1}
+		f["surface" if kind in GolfCourse.SURFACES else "object"] = kind
+		return GolfPhysics.fly(_course_with([f.merged(more)]), Vector2.ZERO, roll, _env())
+	_check(put.call("mud", {"radius": 3.0})["end"][0] < 6.0, "mud stops a ball")
+	_check(put.call("boost", {"radius": 4.0, "toward_deg": 0.0})["end"][0] > free + 10.0, "a belt drives it on")
+	_check(put.call("lava", {"radius": 3.0})["outcome"] == "lava", "lava burns it")
+	_check(put.call("log", {"size": 6.0, "angle_deg": 0.0})["end"][0] < 6.0, "a log stops a rolling ball")
+	var ramp: Dictionary = put.call("ramp", {"size": 4.0, "toward_deg": 0.0})
+	_check((ramp["track"] as Array).any(func(p: Array) -> bool: return p[1] > 0.3), "a ramp throws it up")
+	var gate: Dictionary = put.call("portal", {"size": 1.0, "exit_along": 100.0, "exit_right": 5.0})
+	_check(gate["end"][0] > 100.0 and _near(gate["end"][1], 5.0, 0.5), "a portal carries it away: %s" % [gate["end"]])
+	var fan := GolfPhysics.fly(_course_with([{"op": "place", "object": "fan", "along": 60.0, "right": 0.0, "size": 8.0, "toward_deg": 90.0, "id": 1}]), Vector2.ZERO, shot, _env())
+	_check(fan["end"][1] > plain["end"][1] + 2.0, "a fan blows it aside: %s" % [fan["end"]])
+	var mill := [{"op": "place", "object": "windmill", "along": 8.0, "right": 0.0, "size": 12.0, "toward_deg": 0.0, "id": 1}]
+	var stopped := 0
+	for clock in 12:
+		var e := _env()
+		e["clock"] = clock * 0.6
+		stopped += int(GolfPhysics.fly(_course_with(mill), Vector2(0.0, 3.0), roll, e)["end"][0] < 7.0)
+	_check(stopped > 0 and stopped < 12, "windmill blades stop some balls: %d of 12" % stopped)
+	print("pass  spin, curve, clubs, new ground and obstacles")
+
+
+## The first hole under way, played by hand and by a puppet, on bare land.
+func _at_play(changes: Dictionary = {}) -> GolfMatch:
+	var m := _build({"holes": 1, "patience_s": 100000, "obstacles": false}.merged(changes))
+	_by_hand(m)
+	_puppet(m, [])
+	m.runner.run_match()
+	await _until(m, func() -> bool: return m.runner.state.data.get("phase") == "play", "the first hole")
+	return m
+
+
+func _lie(m: GolfMatch, golfer: String, at: Vector2) -> void:
+	m.runner.state.data["balls"][golfer].merge({"at": [at.x, at.y], "strokes": 2}, true)
+
+
+func _test_balls_meet_people_and_balls() -> void:
+	var m := await _at_play()
+	var c := m.places.course
+	var spot := c.cup + Vector2(-9.0, 0.0)
+	var way := (c.cup - spot).normalized()
+	var you: GolfBody = m.places.bodies["player"]
+	var birdie: GolfBody = m.places.bodies["birdie"]
+	_lie(m, "player", spot)
+	_lie(m, "birdie", spot + way * 3.0)
+	birdie.stand_at(c.cup + Vector2(0.0, 9.0))
+	you.address(spot, way.angle())
+	_check(m.act("swing", {"club": "putter", "aim_deg": 0.0, "power": 0.5}) == "", "a putt into the other ball")
+	await _until(m, func() -> bool: return _events(m, "golf.ball_at_rest").size() == 2, "both balls to stop")
+	var moved := _events(m, "golf.ball_knocked")
+	_check(moved.size() == 1 and moved[0].payload["ball"] == "birdie" and moved[0].payload["costs"] == 0, "one ball knocks the other: %s" % [moved.map(func(e: WaiEvent) -> Dictionary: return e.payload)])
+	_check(GolfRules.ball_at(m.runner.state, "birdie").distance_to(spot + way * 3.0) > 0.8 or m.runner.state.data["balls"]["birdie"]["holed"], "and it lies elsewhere now: %s" % [_events(m, "golf.ball_at_rest").map(func(e: WaiEvent) -> Array: return [e.actor, e.payload["at"], e.payload["outcome"], e.payload["hits"], e.payload["how"], e.payload["distance"]])])
+	# A drive into somebody's back.
+	_lie(m, "player", c.tee)
+	_lie(m, "birdie", c.cup + Vector2(0, 2))
+	m.runner.state.data["balls"]["birdie"]["done"] = false
+	var line := (c.cup - c.tee).normalized()
+	birdie.stand_at(c.tee + line * 4.0)
+	birdie.jump(0.0, Vector3.ZERO)
+	birdie.air = 0.0
+	you.address(c.tee, line.angle())
+	_check(m.act("swing", {"club": "driver", "aim_deg": 0.0, "power": 0.9}) == "", "a drive")
+	await _until(m, func() -> bool: return _events(m, "golf.felled").size() == 1, "somebody to fall", 60.0)
+	_check(birdie.is_down() and _events(m, "golf.ball_struck")[0].payload["golfer"] == "birdie", "a hard ball knocks a golfer flat")
+	await _until(m, func() -> bool: return _events(m, "golf.back_up").size() == 1, "them to get up", 80.0)
+	_check(not birdie.is_down() and not birdie.can_be_felled(), "back up, and left alone for a while")
+	print("pass  balls meet balls and people")
+	m.dispose()
+
+
+func _test_kicks() -> void:
+	var m := await _at_play()
+	var c := m.places.course
+	_lie(m, "player", c.cup + Vector2(-12.0, 0.0))
+	_lie(m, "birdie", c.cup + Vector2(0.0, 6.0))
+	(m.places.bodies["birdie"] as GolfBody).stand_at(c.cup + Vector2(4.0, 10.0))
+	var was := GolfRules.ball_at(m.runner.state, "player")
+	_check(m.runner.submit(WaiIntent.start("kick", {"ball": "player", "power": 1.0, "target": "tee"}), "birdie", "test") == "", "a rival's ball may be kicked")
+	await _until(m, func() -> bool: return _events(m, "golf.ball_at_rest").size() == 1, "the kicked ball to stop", 60.0)
+	var balls: Dictionary = m.runner.state.data["balls"]
+	_check(GolfRules.ball_at(m.runner.state, "player").distance_to(was) > 2.0, "it moved")
+	_check(balls["birdie"]["strokes"] == 3 and balls["player"]["strokes"] == 2, "the kicker pays")
+	# Behaviours walk around a ball; a person who runs into one kicks it.
+	var birdie: GolfBody = m.places.bodies["birdie"]
+	var ball := GolfRules.ball_at(m.runner.state, "birdie")
+	birdie.stand_at(ball + Vector2(-5.0, 0.0))
+	var beyond := c.on_ground(ball + Vector2(5.0, 0.0))
+	m.runner.submit(WaiIntent.start("go_to", {"x": beyond.x, "z": beyond.z}), "birdie", "test")
+	await _until(m, func() -> bool: return (m.runner.actors["birdie"] as WaiActor).behaviors.running() == "", "a walk past the ball", 80.0)
+	_check(_events(m, "golf.ball_knocked").size() == 1 and birdie.at().distance_to(ball + Vector2(5.0, 0.0)) < 1.5, "walking somewhere never kicks a ball")
+	var you: GolfBody = m.places.bodies["player"]
+	you.careful = false
+	you.stand_at(ball + Vector2(-2.0, 0.0))
+	await physics_frame
+	for i in 30:
+		you.drive(GolfCourse.to_3d(6.0, 0.0, 0.0), 1.0 / 60.0)
+		await physics_frame
+	_check(_events(m, "golf.ball_knocked").size() == 2 and balls["player"]["strokes"] == 3, "running into one does")
+	print("pass  feet move balls, at a price")
+	m.dispose()
+
+
+func _thing(source: String, more: Dictionary = {}) -> Dictionary:
+	return {"op": "write_code", "name": "Rex", "tells_players": "A test.", "look": "dragon", "along": 30, "right": 5, "size": 2.0, "holes": 1, "source": source}.merged(more, true)
+
+
+func _test_creature_code_is_judged() -> void:
+	_check(GolfCreature.problem(_thing(GolfObservation.EXAMPLE)) == "", "the example in the brief works: %s" % GolfCreature.problem(_thing(GolfObservation.EXAMPLE)))
+	for src: String in ["", "var a = 1", "func tick():\n\tpass", "func tick(dt):\n\tOS.execute('ls')", "func tick(dt):\n\twhile true:\n\t\tpass", "func tick(dt):\n\twalk_to(3)",
+			"func tick(dt):\n\tdirector.free()", "func tick(dt):\n\tknock_down(golfers())", "func tick(dt)\n\tpass", "func start():\n\tvar x = pos('cup').z"]:
+		_check(GolfCreature.problem(_thing(src)) != "", "bad program allowed: %s" % src)
+	_check(GolfCreature.problem(_thing("func start():\n\tpass", {"look": "parts", "parts": [{"shape": "box", "at": [0, 1, 0], "size": [1, 1, 1], "colour": "#ff0000"}]})) == "", "own looks are allowed")
+	_check(GolfCreature.problem(_thing("func start():\n\tpass", {"look": "parts", "parts": [{"shape": "gun"}]})) != "", "not any look")
+	for src: Array in [["1 if 2 < 1 else 5", 5], ["false and 1 / 0 > 1", false], ["2 + 3 * 4 % 5", 4], ["not 1 == 2", true], ["'a' in ['a', 'b']", true], ["-2 * -3", 6]]:
+		_check(WaiSandboxCode.expression(src[0], []).run("_") == src[1], "%s gives %s" % src)
+	print("pass  creatures' programs are checked before they run")
+
+
+func _test_a_creature_at_large() -> void:
+	var m := await _at_play()
+	var c := m.places.course
+	var log_of := func(type: String) -> Array: return _events(m, type).map(func(e: WaiEvent) -> Dictionary: return e.payload)
+	var free := func(source: String, at: Vector2) -> GolfCreature:
+		var spec := _thing(source, {"along": at.x, "right": at.y})
+		m.runner.state.data["things"] = [spec]
+		m.director.creatures.assign([GolfCreature.make(spec, m.director)])
+		return m.director.creatures[0]
+	var birdie: GolfBody = m.places.bodies["birdie"]
+	birdie.stand_at(c.tee + Vector2(20.0, 0.0))
+	m.places.bodies["player"].stand_at(c.tee + Vector2(-10.0, 0.0))
+	free.call("func tick(dt):\n\twalk_to(pos('birdie'), 9)\nfunc touched(who):\n\tswallow(who, 2)", c.tee + Vector2(45.0, 0.0))
+	await _until(m, func() -> bool: return not _events(m, "golf.felled").is_empty(), "the dragon's lunch", 60.0)
+	_check(birdie.swallowed != null and log_of.call("golf.felled")[0]["how"] == "swallowed", "it eats a golfer")
+	_check(_events(m, "golf.creature_near").size() >= 1, "who was warned")
+	await _until(m, func() -> bool: return not _events(m, "golf.back_up").is_empty(), "the golfer to be spat out", 80.0)
+	_check(c.walkable(birdie.at()) and birdie.swallowed == null, "and spits them out on dry land")
+	# Clubs and balls hurt it; a broken program is stopped and reported.
+	var rex: GolfCreature = free.call("var hp = 2\nfunc hit_by_club(who, power):\n\thp -= 1\n\tsay('Ouch ' + str(hp))\n\tif hp == 0: vanish()\nfunc hit_by_ball(who, speed):\n\tpos('x').x = [1][3]", birdie.at() + Vector2(3.0, 0.0))
+	for i in 2:
+		m.runner.submit(WaiIntent.start("swing", {"club": "driver", "power": 1.0, "target": "Rex"}), "birdie", "test")
+		await _until(m, func() -> bool: return (m.runner.actors["birdie"] as WaiActor).behaviors.running() == "", "a blow", 120.0)
+	_check(rex.gone and _events(m, "golf.club_hit_creature").size() == 2, "two blows with a club drive it off")
+	_check(log_of.call("golf.creature_said") == [{"name": "Rex", "text": "Ouch 1"}], "it speaks, though not too often: %s" % [log_of.call("golf.creature_said")])
+	# It steals a ball and drops it.
+	_lie(m, "birdie", c.cup + Vector2(-20.0, 0.0))
+	free.call("func tick(dt):\n\tif holding() == '' and time() < 2: grab_ball('birdie')\n\tfly_to(pos('cup') + Vector2(8, 0), 4, 12)\n\tif distance(pos('me'), pos('cup')) < 9: drop_ball()", c.cup + Vector2(-21.0, 0.0))
+	await _until(m, func() -> bool: return m.runner.state.data["balls"]["birdie"]["moving"], "the theft", 150.0)
+	await _until(m, func() -> bool: return not m.runner.state.data["balls"]["birdie"]["moving"], "the drop", 170.0)
+	_check(GolfRules.ball_at(m.runner.state, "birdie").distance_to(c.cup) < 18.0, "the ball is played from where it was dropped")
+	rex = free.call("func tick(dt):\n\tif time() > 0.5:\n\t\tvar a = [1]\n\t\ta[4] = 2", c.tee + Vector2(50.0, 0.0))
+	await _until(m, func() -> bool: return rex.error != "", "the crash", 180.0)
+	_check(log_of.call("golf.code_broke").size() == 1 and "line 4" in rex.error and not rex.is_there(), "a program that fails is stopped: %s" % rex.error)
+	print("pass  a creature hunts, eats, steals, gets hurt and breaks down")
+	m.dispose()
+
+
+func _test_world_mends_its_code() -> void:
+	var m := _build({"holes": 2, "code_tries": 2, "changes_per_break": 3})
+	var answers := [[_thing("func tick(dt):\n\tfly()"), {"op": "wind", "speed": 9, "toward_deg": 0}], [_thing("func tick(dt):\n\tstop()")]]
+	(m.runner.actors["world"] as WaiActor).set_controller(WaiScriptController.make(func(r: WaiDecisionRequest) -> WaiIntent:
+		return WaiIntent.make("shape_world", {"changes": answers.pop_front()}) if "shape_world" in r.action_names() and not answers.is_empty() else WaiIntent.make("watch")))
+	m.runner.run_match()
+	await _until(m, func() -> bool: return m.runner.state.data.get("hole", 0) == 1 and m.runner.state.data["phase"] == "play", "the second hole")
+	_check(_events(m, "golf.change_refused").size() == 1 and not _events(m, "golf.change_refused")[0].is_visible_to("birdie"), "the slip stays between the World and the rules")
+	_check(_events(m, "golf.changed").size() == 2 and m.director.creatures.size() == 1, "what worked was kept, and the mended code runs")
+	_check(_events(m, "golf.world_acted")[-1].payload["changes"] == 2, "both count")
+	await _until(m, func() -> bool: return m.runner.state.data["over"], "the end", 900.0)
+	_check(m.runner.state.data["things"].is_empty(), "it is gone when its holes are over")
+	print("pass  the World may mend its code")
+	m.dispose()
+
+
+## The whole game scene with nobody at the keys: the camera has to find its own way.
+func _test_a_broadcast() -> void:
+	var config := GolfMatch.load_config("res://games/golf/competition_config.json")
+	for a: Dictionary in config["actors"]:
+		a["controller"] = "script"
+	config["game"]["holes"] = 2
+	var path := "user://broadcast_test.json"
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string(JSON.stringify(config))
+	f.close()
+	OS.set_environment("WAI_GOLF_CONFIG", path)
+	var g: Node = load("res://games/golf/golf_game.tscn").instantiate()
+	root.add_child(g)
+	await process_frame
+	var m: GolfMatch = g._match
+	var dragon := {"op": "write_code", "name": "Smaug", "tells_players": "A dragon.", "look": "dragon", "size": 3, "along": 60, "right": 10, "holes": 1, "source": GolfObservation.EXAMPLE}
+	(m.runner.actors["world"] as WaiActor).set_controller(WaiScriptController.make(func(_r: WaiDecisionRequest) -> WaiIntent:
+		return WaiIntent.make("shape_world", {"changes": [dragon]}, "Mind the dragon.")))
+	var shots: Dictionary = {}
+	await _until(m, func() -> bool:
+		shots[g._show._shot.get_slice(" ", 0)] = true
+		return m.runner.state.data["over"], "a watched match", 900.0)
+	for shot: String in ["swing", "ball", "walk", "visit"]:
+		_check(shots.has(shot), "the camera shows a %s" % shot)
+	_check(m.human == "" and g._view.creature_figure("Smaug") == null, "nobody plays by hand, and the dragon is gone")
+	print("pass  a match without a person films itself")
+	g.queue_free()
+	OS.unset_environment("WAI_GOLF_CONFIG")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))

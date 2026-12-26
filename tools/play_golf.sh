@@ -2,6 +2,9 @@
 # Play golf against an AI golfer while an AI World runs the course.
 #   tools/play_golf.sh           # Claude Code plays both (needs a signed-in `claude`)
 #   tools/play_golf.sh script    # scripts play both; no model, no service
+#   tools/play_golf.sh watch     # two AI golfers compete, you watch
+#   tools/play_golf.sh record [film.mp4]   # the same, filmed without a sound in the room
+# Filming takes as long as the models think plus the drawing; thinking is cut out.
 # See godot/games/golf/README.md for keys and switches.
 # On macOS GODOT defaults to the app bundle's binary.
 set -euo pipefail
@@ -11,6 +14,26 @@ SCENE="res://games/golf/golf_game.tscn"
 SIZE="${WAI_WINDOW:-1440x810}"
 
 "$GODOT" --headless --path "$ROOT/godot" --import >/dev/null 2>&1 || true
+ARGS=()
+case "${1:-}" in
+  watch|record) export WAI_GOLF_CONFIG="${WAI_GOLF_CONFIG:-res://games/golf/competition_config.json}" ;;
+esac
+if [ "${1:-}" = "record" ]; then
+  mkdir -p "$(dirname "${2:-golf_match.mp4}")"
+  FILM="$(cd "$(dirname "${2:-golf_match.mp4}")" && pwd)/$(basename "${2:-golf_match.mp4}")"
+  SIZE="${WAI_WINDOW:-1280x720}"
+  ARGS=(--audio-driver Dummy --fixed-fps 30 --write-movie "${FILM%.*}.ogv")
+fi
+
+# The engine writes Ogg; make it something every player opens.
+to_mp4() {
+  [ -n "${FILM:-}" ] || return 0
+  local ffmpeg=(ffmpeg)
+  command -v ffmpeg >/dev/null || ffmpeg=("$(uv run --no-project --with imageio-ffmpeg python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')")
+  "${ffmpeg[@]}" -y -loglevel error -i "${FILM%.*}.ogv" -c:v libx264 -crf 23 -preset medium -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart "$FILM"
+  rm "${FILM%.*}.ogv"
+  echo "film: $FILM"
+}
 if [ "${1:-}" = "script" ]; then
   exec "$GODOT" --path "$ROOT/godot" --resolution "$SIZE" "$SCENE"
 fi
@@ -27,4 +50,5 @@ for _ in $(seq 150); do  # the first run also installs the service
   python3 -c "import socket; socket.create_connection(('127.0.0.1', $PORT), 0.2)" 2>/dev/null && break
   sleep 0.2
 done
-WAI_MIND_URL="ws://127.0.0.1:$PORT" "$GODOT" --path "$ROOT/godot" --resolution "$SIZE" "$SCENE"
+WAI_MIND_URL="ws://127.0.0.1:$PORT" "$GODOT" --path "$ROOT/godot" --resolution "$SIZE" ${ARGS[@]+"${ARGS[@]}"} "$SCENE"
+to_mp4

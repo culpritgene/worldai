@@ -17,6 +17,8 @@ var caption: Callable
 var quality := 0.8
 ## Folder for the pictures; "" keeps none.
 var save_to := ""
+## Draw at once instead of with the next frame. For filming, where every frame counts.
+var at_once := false
 var camera := Camera3D.new()
 
 
@@ -42,7 +44,7 @@ func see(picture_name: String) -> Dictionary:
 	var on_drawn := func() -> void: drawn[0] = true
 	render_target_update_mode = SubViewport.UPDATE_ONCE
 	RenderingServer.frame_post_draw.connect(on_drawn, CONNECT_ONE_SHOT)
-	for i in WAIT_FRAMES:
+	for i in 0 if at_once else WAIT_FRAMES:
 		await get_tree().process_frame
 		if drawn[0]:
 			break

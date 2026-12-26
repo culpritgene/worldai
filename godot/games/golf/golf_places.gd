@@ -7,7 +7,9 @@ const CELL := 3.0
 var bodies: Dictionary = {}  # golfer -> GolfBody
 var course: GolfCourse
 var ball_of: Callable        # golfer -> Vector2 on the map
+var creature_of := func(_name: String) -> GolfCreature: return null
 var _grid: AStarGrid2D
+var _last_seen: Dictionary = {}
 
 
 func set_course(c: GolfCourse) -> void:
@@ -23,20 +25,28 @@ func set_course(c: GolfCourse) -> void:
 	_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	_grid.update()
 	for f in c.paints:
-		if f["surface"] == "water":
+		if GolfCourse.swallows_ball(f["surface"]):
 			_block(Vector2(f["along"], f["right"]), float(f["radius"]) + 1.0)
 	for o in c.objects:
-		_block(Vector2(o["along"], o["right"]), maxf(1.6, GolfCourse.reach_of(o)) if o["object"] != "tree" else 1.6)
+		_block(Vector2(o["along"], o["right"]), maxf(1.6, GolfCourse.reach_of(o)) if o["object"] != "tree" else 1.6, o["object"] in ["wall", "log"])
 
 
-func _block(centre: Vector2, radius: float) -> void:
+## thin: could slip between two cells' middles, so look around each middle too.
+func _block(centre: Vector2, radius: float, thin: bool = false) -> void:
 	var a := _cell(centre - Vector2(radius, radius) - Vector2(CELL, CELL))
 	var b := _cell(centre + Vector2(radius, radius) + Vector2(CELL, CELL))
 	for i in range(a.x, b.x + 1):
 		for j in range(a.y, b.y + 1):
 			var p := _grid.get_point_position(Vector2i(i, j))
-			if p.distance_to(centre) <= radius + CELL and not course.walkable(p):
+			if p.distance_to(centre) <= radius + CELL and (not course.walkable(p) or (thin and _tight(p))):
 				_grid.set_point_solid(Vector2i(i, j))
+
+
+func _tight(p: Vector2) -> bool:
+	for i in 8:
+		if not course.walkable(p + Vector2.from_angle(i * TAU / 8.0) * CELL * 0.45):
+			return true
+	return false
 
 
 func _cell(p: Vector2) -> Vector2i:
@@ -44,9 +54,10 @@ func _cell(p: Vector2) -> Vector2i:
 	return c.clamp(Vector2i.ZERO, _grid.region.size - Vector2i.ONE)
 
 
-## Besides golfers, one can name the tee, the cup and each ball ("birdie_ball").
+## Besides golfers, one can name the tee, the cup, each ball ("birdie_ball") and
+## each creature the World wrote.
 func has_entity(id: String) -> bool:
-	return bodies.has(id) or id in ["tee", "cup"] or (id.ends_with("_ball") and bodies.has(id.trim_suffix("_ball")))
+	return bodies.has(id) or creature_of.call(id) != null or id in ["tee", "cup"] or (id.ends_with("_ball") and bodies.has(id.trim_suffix("_ball")))
 
 
 func position_of(id: String) -> Vector3:
@@ -56,6 +67,11 @@ func position_of(id: String) -> Vector3:
 		return course.on_ground(course.cup)
 	if id.ends_with("_ball"):
 		return course.on_ground(ball_of.call(id.trim_suffix("_ball")))
+	var c: GolfCreature = creature_of.call(id)
+	if c:
+		_last_seen[id] = c.at
+	if _last_seen.has(id):  # also when it has just vanished
+		return course.on_ground(_last_seen[id])
 	return (bodies[id] as GolfBody).position
 
 

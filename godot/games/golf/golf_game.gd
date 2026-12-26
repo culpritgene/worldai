@@ -8,6 +8,9 @@ extends Node3D
 ## Environment: WAI_MIND_URL and WAI_MIND_TOKEN connect the AIs; without them
 ## scripts play. WAI_GOLF_CONFIG is another config file. WAI_GOLF_DEMO=<folder>
 ## plays by itself, saves screenshots there and quits (used to check the game).
+##
+## With no person in the config, two AI golfers play and this is a broadcast: the
+## camera finds its own way, and the match can be filmed (tools/play_golf.sh record).
 
 const RUN_MPS := 11.0
 const JOG_MPS := 6.0
@@ -18,6 +21,7 @@ const RECHECK_S := 30.0
 const YOU := Color(1.0, 0.86, 0.35)
 const RIVAL := Color(0.45, 0.80, 1.0)
 const WORLD := Color(0.80, 0.95, 0.72)
+const BEAST := Color(1.0, 0.62, 0.45)
 const LOOKS: Array[Dictionary] = [
 	{"shirt": Color(0.72, 0.33, 0.20), "cap": Color(0.93, 0.91, 0.86), "Skin": Color(0.80, 0.62, 0.50)},
 	{"shirt": Color(0.16, 0.40, 0.66), "cap": Color(0.98, 0.82, 0.30), "Hair": Color(0.80, 0.36, 0.14), "Skin": Color(0.72, 0.50, 0.38)},
@@ -48,7 +52,11 @@ var _world_words := ""
 var _changes: Array[String] = []
 var _twist_card := ""
 var _was_turn := ""
-var _eyes: WaiEyes                  # what the rival's mind is shown
+var _eyes: Dictionary = {}          # golfer -> WaiEyes: what its mind is shown
+var _spin := 0.0
+var _curve := 0.0
+var _show: GolfBroadcast            # instead of a person, when nobody plays by hand
+var _filming := OS.has_feature("movie")
 var _checked: Dictionary = {}       # actor_id -> msec of the last contact with its model
 var _demo := OS.get_environment("WAI_GOLF_DEMO")
 var _demo_shots := 0
@@ -78,8 +86,11 @@ func _ready() -> void:
 	for g in _match.rules.golfers:
 		if g != _me:
 			_rival = g
-	if _match.config["game"].get("actors", {}).get(_rival, {}).get("sees", false):
-		_open_eyes(log_name)
+	for g in _match.rules.golfers:
+		if g != _match.human and _match.config["game"].get("actors", {}).get(g, {}).get("sees", false):
+			_open_eyes(g, log_name)
+	_view.flights = _match.director.flights
+	_view.clock = func() -> float: return _match.runner.sim_time
 	_view.colours = {_me: YOU, _rival: RIVAL}
 	for g: String in _match.places.bodies:
 		var f := GolferFigure.make(_match.places.bodies[g], LOOKS[0 if g == _me else 1])
@@ -91,9 +102,22 @@ func _ready() -> void:
 	_hud.said.connect(func(t: String) -> void: _match.act("talk", {}, t))
 	_hud.line_shown.connect(func(who: String, text: String) -> void:
 		if who != "You":
-			_sound.speak("world" if who == _name(_match.rules.world_id) else "golfer", text))
+			_hud.hold_line(_sound.speak(_voice_of(who), text)))
 	_view.ball_hit.connect(func(what: String, speed: float, at: Vector3) -> void: _sound.land(what, speed, at))
-	_view.ball_landed.connect(_on_landed)
+	if _match.human == "":
+		_show = GolfBroadcast.new()
+		_show.view = _view
+		_show.match_ = _match
+		_show.figures = _figures
+		_match.runner.event_committed.connect(_show.on_event)
+	if _filming:
+		get_window().set_flag(Window.FLAG_NO_FOCUS, true)
+		_sound.to_files = true
+		_match.runner.time_mode = WaiMatchRunner.TimeMode.LOCKSTEP
+		_match.runner.wait_in_place = func() -> void:
+			if _match.client:
+				_match.client.poll()
+			OS.delay_msec(4)
 	_match.runner.event_committed.connect(_on_event)
 	var log_path := ProjectSettings.globalize_path("user://runs/%s.jsonl" % log_name)
 	_match.runner.event_log.open(log_path)
@@ -103,23 +127,28 @@ func _ready() -> void:
 	_match.runner.run_match()
 	await get_tree().physics_frame
 	set_process(true)
-	if _demo == "":
+	if _demo == "" and _show == null:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
-## The rival's own camera, of the same kind as the person's.
-func _open_eyes(log_name: String) -> void:
+## An AI golfer's own camera, of the same kind as the person's.
+func _open_eyes(golfer: String, log_name: String) -> void:
 	var state := _match.runner.state
-	_eyes = WaiEyes.make(func() -> Transform3D:
-		_rival_marks()
-		return _behind(_rival, GolfObservation.view_heading(_match.rules, _rival, state), 0.28), func() -> String:
-		return GolfObservation.view_caption(_match.rules, _rival, state))
-	_eyes.camera.far = 900.0
-	_eyes.camera.set_cull_mask_value(GolfView.PERSON_LAYER, false)
-	_eyes.save_to = ProjectSettings.globalize_path("user://runs/%s_seen" % log_name)
-	add_child(_eyes)
-	_view.rival_eye = _eyes.camera
-	(_match.runner.actors[_rival] as WaiActor).eyes = _eyes
+	var layer := GolfView.EYES_LAYER + _eyes.size()
+	var eyes := WaiEyes.make(func() -> Transform3D:
+		_marks_for(golfer, layer)
+		return _behind(golfer, GolfObservation.view_heading(_match.rules, golfer, state), 0.28), func() -> String:
+		return GolfObservation.view_caption(_match.rules, golfer, state))
+	eyes.at_once = _filming
+	eyes.camera.far = 900.0
+	eyes.camera.set_cull_mask_value(GolfView.PERSON_LAYER, false)
+	for i in 4:
+		eyes.camera.set_cull_mask_value(GolfView.EYES_LAYER + i, GolfView.EYES_LAYER + i == layer)
+	eyes.save_to = ProjectSettings.globalize_path("user://runs/%s_seen" % log_name)
+	add_child(eyes)
+	_eyes[golfer] = eyes
+	_view.eyes.append(eyes.camera)
+	(_match.runner.actors[golfer] as WaiActor).eyes = eyes
 
 
 ## Ask every AI for a real answer before play, so nobody tees off in a dead world.
@@ -127,7 +156,7 @@ func _check_minds() -> void:
 	if _match.client == null:
 		return
 	_match.client.health.connect(_on_health)
-	_hud.show_card("Waking up Birdie and the World…")
+	_hud.show_card("Waking up %s…" % " and ".join(_match.guards.keys().map(func(id: String) -> String: return id.capitalize())))
 	var t0 := Time.get_ticks_msec()
 	while not _match.client.is_reachable() and Time.get_ticks_msec() - t0 < 10000:
 		await get_tree().process_frame
@@ -157,6 +186,8 @@ func _recheck_minds() -> void:
 		if g.is_deciding() or g.state == WaiGuardedController.UNKNOWN:
 			_checked[id] = Time.get_ticks_msec()
 			continue
+		if idle_s <= 0.0 and g.state == WaiGuardedController.ONLINE:
+			continue
 		var wait := idle_s if g.state == WaiGuardedController.ONLINE else RECHECK_S
 		if Time.get_ticks_msec() - int(_checked.get(id, 0)) > wait * 1000.0:
 			_checked[id] = Time.get_ticks_msec()
@@ -178,7 +209,19 @@ func _body(id: String) -> GolfBody:
 
 
 func _name(id: String) -> String:
-	return "You" if id == _me else id.capitalize()
+	return "You" if id == _match.human else id.capitalize()
+
+
+func _voice_of(who: String) -> String:
+	for i in _match.rules.golfers.size():
+		if who == _name(_match.rules.golfers[i]):
+			return "golfer" if _match.human != "" or i == 0 else "golfer_2"
+	return "world" if who == _name(_match.rules.world_id) else "creature"
+
+
+## The verb after a golfer's name: "You walk", "Birdie walks".
+func _does(id: String, verb: String) -> String:
+	return "%s %s" % [_name(id), verb if id == _match.human else verb + "s"]
 
 
 func _my_turn() -> bool:
@@ -205,10 +248,17 @@ func _on_event(e: WaiEvent) -> void:
 		"golf.hole_started":
 			_show_course()
 			_view.clear_trails()
+			_view.show_creatures(_match.director.creatures)
+			for c in _match.director.creatures:
+				if not c.bodiless() and _show == null:
+					_visit = {"at": c.at, "away": 7.0 + c.size * 3.0, "left": 4.0}
 			_sound.set_wind(Vector2(_s()["wind"][0], _s()["wind"][1]).length())
-			if _twist_card == "" and int(p["hole"]) == 0:
+			if _show == null and _twist_card == "" and int(p["hole"]) == 0:
 				_hud.show_card("Hole 1. Press F to walk up to your ball and take your stance.", 9.0)
 			_later("hole_%d" % (int(p["hole"]) + 1), 2.0)
+		"golf.changed" when _s()["phase"] == "play":  # by something the World wrote
+			_hud.tell("%s: %s" % [p.get("by", "The World"), _describe(p["change"])])
+			_sound.set_wind(Vector2(_s()["wind"][0], _s()["wind"][1]).length())
 		"golf.changed":
 			_changes.append(_describe(p["change"]))
 			if p["change"].has("along"):
@@ -216,6 +266,12 @@ func _on_event(e: WaiEvent) -> void:
 				_visit = {"at": Vector2(c["along"], c["right"]), "away": maxf(12.0, float(c.get("radius", c.get("size", 6.0))) * 2.2), "left": 4.5}
 			elif p["change"].get("rule") == "cup_radius":
 				_visit = {"at": _course().cup, "away": 9.0, "left": 4.5}
+			if _show and not _visit.is_empty():
+				if p["change"]["op"] != "write_code":  # those are looked at once they are there
+					_show.visits.append(_visit)
+				_visit = {}
+		"golf.change_refused" when typeof(e.visibility) == TYPE_ARRAY:
+			pass  # the World mends it and tries again
 		"golf.change_refused":
 			var c: Variant = p["change"]
 			_changes.append("(“%s” did not happen: %s.)" % [str(c.get("name", c.get("op", "a change"))) if typeof(c) == TYPE_DICTIONARY else "A change", p["reason"]])
@@ -223,19 +279,75 @@ func _on_event(e: WaiEvent) -> void:
 			_show_world()
 		"golf.shot":
 			_view.clear_trails()
-			_view.start_flight(e.actor, p["track"], p["hits"])
 			_sound.hit(p["club"], p["power"], _figures[e.actor].global_position)
-			if e.actor == _me and float(p["distance"]) > 25.0:
+			if e.actor == _match.human and float(p["power"]) * float(_match.rules.chart(_match.runner.state)[p["club"]]["total"]) > 25.0:
 				_watching = _me
 				_later("flight", 1.3)
 			elif e.actor == _rival:
 				_later("rival_shot", 0.15)
 		"golf.ball_at_rest":
+			_on_landed(e.actor)
 			_remark(e.actor, p)
+		"golf.ball_knocked":
+			var whose: String = "your" if p["ball"] == _match.human else ("their own" if p["ball"] == e.actor else p["ball"].capitalize() + "'s")
+			if p["how"] == "kick":
+				_hud.tell("%s %s ball. That costs a stroke." % [_does(e.actor, "kick"), "your own" if e.actor == _match.human and p["ball"] == e.actor else whose])
+				_sound.play("knock", _view.ball(p["ball"]))
+				if p["ball"] == _match.human or e.actor == _match.human:
+					_watching = _match.human if p["ball"] == _match.human else ""
+				if p["ball"] == _match.human:
+					_leave_stance()
+			elif not str(p["how"]).ends_with("_ball"):
+				_hud.tell("%s moves %s ball!" % [p["how"], whose])
+		"golf.ball_struck":
+			_hud.tell("%s hit by %s ball." % ["You are" if p["golfer"] == _match.human else _name(p["golfer"]) + " is", "your" if e.actor == _match.human else _name(e.actor) + "'s"])
+		"golf.felled":
+			_sound.play("thud", _figures[p["golfer"]].global_position, 2.0)
+			if p["golfer"] == _match.human:
+				_leave_stance()
+			if p["how"] != "hit":
+				_hud.tell("%s %s %s!" % [p["by"], {"swallowed": "swallows", "burnt": "burns", "knocked_down": "knocks down"}[p["how"]], "you" if p["golfer"] == _match.human else _name(p["golfer"])])
+		"golf.back_up":
+			if e.actor == _match.human:
+				_hud.tell("Back on your feet.")
+		"golf.creature_said":
+			if _hud.lines_waiting() < 2:
+				_hud.subtitle(p["name"], p["text"], BEAST)
+		"golf.creature_did":
+			var figure := _view.creature_figure(p["name"])
+			var there := figure.global_position if figure else Vector3.INF
+			match p["what"]:
+				"fire":
+					_sound.play("fire", there, 4.0)
+					if figure:
+						figure.breathe(p["reach"])
+				"sound": _sound.play(p["sound"], there, 4.0)
+				"vanish":
+					_sound.play("whoosh", there)
+					_hud.tell("%s is gone." % p["name"])
+			_later("creature_%s" % p["what"], 0.35)
+		"golf.club_hit_creature", "golf.ball_hit_creature":
+			var hurt := _view.creature_figure(p["name"])
+			_sound.play("boing", hurt.global_position if hurt else Vector3.INF, 0.0)
+			_hud.tell("%s %s %s." % [_does(e.actor, "hit"), p["name"], "with the ball" if e.type == "golf.ball_hit_creature" else "with a club"])
+		"golf.fined":
+			_hud.tell("%s: %+d stroke for %s." % [p["by"], p["strokes"], "you" if p["golfer"] == _match.human else _name(p["golfer"])])
+		"golf.went_through_portal":
+			_sound.play("whoosh", _figures[e.actor].global_position)
+		"golf.code_broke":
+			_view.show_creatures(_match.director.creatures)
+			_hud.tell("%s breaks down." % p["name"])
+		"golf.time_up":
+			_hud.tell("This hole took too long. Unfinished balls are picked up.")
+			for g: String in p["strokes"]:
+				_view.place_ball(g, _s()["balls"][g]["at"], false)
+		"mind.note":
+			if _show and e.actor in _match.rules.golfers:
+				_hud.show_thought(_name(e.actor), p["note"])
 		"golf.conceded":
 			_view.place_ball(p["to"], _s()["balls"][p["to"]]["at"], false)
-			_hud.tell("You give %s the putt." % _name(p["to"]) if e.actor == _me else "%s gives you the putt." % _name(e.actor))
-			if p["to"] == _me:
+			_hud.tell("%s %s the putt." % [_does(e.actor, "give"), "you" if p["to"] == _match.human else _name(p["to"])])
+			if p["to"] == _match.human:
 				_leave_stance()
 		"actor.saw":
 			_seen_file = p["picture"]
@@ -248,12 +360,13 @@ func _on_event(e: WaiEvent) -> void:
 			if e.actor == _match.rules.world_id:
 				_world_words = p["text"]
 			else:
-				_hud.subtitle(_name(e.actor), p["text"], YOU if e.actor == _me else RIVAL)
+				_hud.subtitle(_name(e.actor), p["text"], _view.colours[e.actor])
 		"actor.unreachable":
 			_hud.remember("%s is out of reach: %s" % [_name(e.actor), p.get("reason", "no contact")])
 		"golf.law_broke":
 			_hud.tell("The law “%s” broke and no longer counts." % p["name"])
 		"golf.hole_ended":
+			_view.show_creatures(_match.director.creatures)
 			_show_hole_card(p)
 		"match.ended":
 			_show_result(p["result"])
@@ -276,7 +389,10 @@ func _show_world() -> void:
 		if _world_words != "":
 			_hud.subtitle(_name(_match.rules.world_id), _world_words, WORLD)
 		_twist_card = text
-		_hud.show_card(text + "\n\nSpace to continue")
+		if _show:  # the score of the last hole stays up for a moment first
+			get_tree().create_timer(GolfBroadcast.CARD_S).timeout.connect(_hud.show_card.bind(text, clampf(GolfHud.read_s(text), 8.0, 16.0)))
+		else:
+			_hud.show_card(text + "\n\nSpace to continue")
 		_hud.remember("World: " + "; ".join(_changes))
 		_sound.play("world")
 		_show_course()
@@ -296,6 +412,8 @@ func _describe(c: Dictionary) -> String:
 		"physics": return "%s is %.1f times normal." % [str(c["what"]).replace("_", " ").capitalize(), c["value"]]
 		"rule": return "%s is now %s%s." % [str(c["rule"]).replace("_", " ").capitalize(), c["value"], _unit(c["rule"])]
 		"write_law": return "New law, “%s”: %s" % [c["name"], c["tells_players"]]
+		"write_code": return "%s: %s" % [c["name"], c["tells_players"]]
+		"dismiss": return "%s is gone." % c["name"]
 	return str(c["op"])
 
 
@@ -310,7 +428,7 @@ func _on_landed(g: String) -> void:
 		if int(b["strokes"]) <= int(_course().hole["par"]):
 			_sound.play("applause", Vector3.INF, -8.0)
 	_view.place_ball(g, b["at"], not b["done"])
-	if _watching == g:
+	if _watching == g and _show == null:
 		_visit = {"at": GolfCourse.to_map(_view.ball(g)), "away": 9.0, "left": 1.3, "near": true}
 		_watching = ""
 		_yaw = (_ball() - _body(_me).at()).angle()
@@ -318,18 +436,19 @@ func _on_landed(g: String) -> void:
 
 ## One plain sentence about a finished shot.
 func _remark(g: String, p: Dictionary) -> void:
-	var me := g == _me
+	var me := g == _match.human
 	var b: Dictionary = _s()["balls"][g]
 	var end := "%s left." % _metres(p["to_cup"])
 	match p["outcome"]:
 		"holed": end = "In the cup, %d strokes." % b["strokes"]
+		"lava": end = "Burnt in the lava. %s again from the same spot." % ("Play" if me else "Plays")
 		"water": end = "In the water. %s again from the same spot." % ("Play" if me else "Plays")
 		"out": end = "Off the course. %s again from the same spot." % ("Play" if me else "Plays")
 		_:
 			if b["done"]:
 				end = "%d strokes, the most a hole can cost." % b["strokes"]
-			elif p["surface"] in ["sand", "rough", "ice"]:
-				end = "On %s, %s left." % [p["surface"], _metres(p["to_cup"])]
+			elif p["surface"] in ["sand", "rough", "ice", "mud", "gravel", "deep_rough", "boost"]:
+				end = "On %s, %s left." % [str(p["surface"]).replace("_", " "), _metres(p["to_cup"])]
 	_hud.tell(end if me else "%s: %s" % [_name(g), end])
 
 
@@ -348,13 +467,16 @@ func _show_hole_card(p: Dictionary) -> void:
 
 func _show_result(r: Dictionary) -> void:
 	var w: Array = r["winners"]
-	var text := "A tie!" if w.size() > 1 else ("You win!" if w[0] == _me else "%s wins." % _name(w[0]))
+	var text := "A tie!" if w.size() > 1 else ("You win!" if w[0] == _match.human else "%s wins." % _name(w[0]))
 	var parts: Array[String] = []
 	for g: String in r["totals"]:
 		parts.append("%s %d" % [_name(g), r["totals"][g]])
 	_hud.show_card("%s\n%s" % [text, "      ".join(parts)])
 	_hud.hint.text = "Esc  quit"
 	_sound.play("applause")
+	if _filming:
+		await get_tree().create_timer(7.0).timeout
+		get_tree().quit()
 	if _demo != "":
 		await get_tree().create_timer(1.0).timeout
 		await _capture("result")
@@ -365,12 +487,19 @@ func _show_result(r: Dictionary) -> void:
 
 func _process(delta: float) -> void:
 	_recheck_minds()
+	if _filming and not DisplayServer.window_can_draw():
+		RenderingServer.force_draw(false)  # filming goes on behind other windows
 	if _s().is_empty():
 		return
 	_t += delta
 	if not _s()["over"]:
-		_turn_bell()
-		if _mode == Mode.WALK:
+		if _show:
+			_look_around()
+		else:
+			_turn_bell()
+		if _show:
+			pass
+		elif _mode == Mode.WALK:
 			_idle(delta)
 		else:
 			_swing_step(delta)
@@ -378,16 +507,18 @@ func _process(delta: float) -> void:
 	_footsteps()
 	_marks()
 	_text()
-	if _demo != "" and not _s()["over"]:
+	if _demo != "" and not _s()["over"] and _show == null:
 		_demo_play(delta)
 
 
 func _physics_process(delta: float) -> void:
-	if _s().is_empty() or _mode != Mode.WALK:
+	if _s().is_empty() or _mode != Mode.WALK or _show:
 		return
 	if (_match.runner.actors[_me] as WaiActor).behaviors.running() == "jump":
 		return
 	var body := _body(_me)
+	if body.is_down():
+		return
 	var auto := (_match.runner.actors[_me] as WaiActor).behaviors
 	var way := Vector2.ZERO
 	if not _hud.chat.visible:
@@ -396,9 +527,12 @@ func _physics_process(delta: float) -> void:
 		auto.interrupt("person")
 		way = way.normalized().rotated(_yaw)
 		body.max_speed = RUN_MPS if Input.is_key_pressed(KEY_SHIFT) else JOG_MPS
+		body.careful = body.max_speed < RUN_MPS  # at a run one kicks what lies in the way
 		body.drive(GolfCourse.to_3d(way.x, 0, way.y) * body.max_speed, delta)
 	elif auto.current == null:
 		body.halt()
+	else:
+		body.careful = true
 	var rival := _body(_rival)  # face whoever is close, when there is nothing else to do
 	if (_match.runner.actors[_rival] as WaiActor).behaviors.current == null and is_nan(rival.look) and rival.at().distance_to(body.at()) < 15.0:
 		rival.face(body.at(), delta)
@@ -418,8 +552,7 @@ func _turn_bell() -> void:
 
 ## On foot: turn the camera with the arrow keys, and step up to the ball on arrival.
 func _idle(delta: float) -> void:
-	for g: String in _figures:
-		_figures[g].looking = _body(g).at().distance_to(_body(_me if g == _rival else _rival).at()) < 12.0 and _body(g).speed_now < 0.2 and is_nan(_body(g).look)
+	_look_around()
 	if _hud.chat.visible:
 		return
 	_yaw += _axis(KEY_LEFT, KEY_RIGHT) * delta * 2.0
@@ -428,6 +561,11 @@ func _idle(delta: float) -> void:
 		_heading_for_ball = false
 		if _near_ball():
 			_take_stance()
+
+
+func _look_around() -> void:
+	for g: String in _figures:
+		_figures[g].looking = _body(g).at().distance_to(_body(_me if g == _rival else _rival).at()) < 12.0 and _body(g).speed_now < 0.2 and is_nan(_body(g).look)
 
 
 var _heading_for_ball := false
@@ -465,6 +603,21 @@ func _jump() -> void:
 	_match.runner.submit(WaiIntent.start("jump", args), _me, "human")
 
 
+## C: kick the nearest ball, the way the camera looks.
+func _kick() -> void:
+	var best := ""
+	for g in _match.rules.golfers:
+		if _match.director.can_knock(g) and (best == "" or _match.director.ball_position(g).distance_to(_body(_me).at()) < _match.director.ball_position(best).distance_to(_body(_me).at())):
+			best = g
+	if best == "" or _match.director.ball_position(best).distance_to(_body(_me).at()) > 3.0:
+		_hud.tell("No ball to kick here. On the tee they stay put until they are hit.")
+		return
+	var there := GolfCourse.to_map(_view.ball(best)) + Vector2.from_angle(_yaw) * 10.0
+	var p := GolfCourse.to_3d(there.x, 0, there.y)
+	_body(_me).careful = true
+	_match.runner.submit(WaiIntent.start("kick", {"ball": best, "power": 1.0, "x": p.x, "z": p.z}), _me, "human")
+
+
 ## X: a swing at nothing, the way the camera looks.
 func _swing_freely() -> void:
 	if _my_turn() and _body(_me).at().distance_to(_ball()) <= GolfSwing.REACH_M:
@@ -493,8 +646,15 @@ func _place_camera(delta: float, cut: bool = false) -> void:
 		var from := mid - Vector2.from_angle(c.axis) * span * 0.35
 		_view.look(GolfCourse.to_3d(from.x, span * 0.95, from.y), GolfCourse.to_3d(mid.x, 0, mid.y), 7.0)
 		return
+	if _show:
+		if cut:
+			_view.look(c.on_ground(c.tee) + Vector3(9, 6, 9), c.on_ground(c.tee), 4.0, true)
+		_show.step(delta)
+		return
 	if _mode == Mode.THROUGH and (_t < 0.9 or _watching == "") and _visit.is_empty():
 		return  # see the swing through before following the ball
+	if not _visit.is_empty() and not _visit.has("near") and _view.is_flying(_me):
+		_visit = {}
 	if _watching != "" and _view.is_flying(_watching):
 		_view.chase(_watching)
 		return
@@ -548,6 +708,9 @@ func _in_leaves(p: Vector3) -> bool:
 
 ## Floating words: your ball, the flag, and the rival when they are far or thinking.
 func _marks() -> void:
+	if _show:
+		_broadcast_marks()
+		return
 	var me := _body(_me).at()
 	var c := _course()
 	var far := me.distance_to(_ball())
@@ -563,18 +726,33 @@ func _marks() -> void:
 	_view.mark("rival", _figures[_rival].global_position + Vector3(0, 2.6, 0), "%s  %s" % [_name(_rival), _metres(me.distance_to(rival))] if me.distance_to(rival) > 14.0 else "", RIVAL)
 
 
-## The same kind of words for the rival, seen only in its picture.
-func _rival_marks() -> void:
+func _broadcast_marks() -> void:
 	var c := _course()
-	var from := _body(_rival).at()
 	for g: String in _figures:
-		var own := g == _rival
+		var far := _view.camera.global_position.distance_to(_figures[g].global_position)
+		_view.mark("who_" + g, _figures[g].global_position + Vector3(0, 2.25, 0), _name(g) if far < 70.0 and _body(g).swallowed == null else "", _view.colours[g])
+	for k in _match.director.creatures:
+		var f := _view.creature_figure(k.name)
+		if f:
+			_view.mark("beast_" + k.name, f.global_position + Vector3(0, k.size * 2.6 + 0.4, 0), k.name if k.is_there() else "", BEAST)
+	_view.mark("goal", c.on_ground(c.cup) + Vector3(0, 5.2, 0), "%s" % _metres(_view.camera.global_position.distance_to(c.on_ground(c.cup))) if _s()["phase"] == "play" and _view.camera.global_position.distance_to(c.on_ground(c.cup)) > 25.0 else "", Color(1, 1, 1, 0.9), 45.0)
+
+
+## The same kind of words for an AI golfer, seen only in its own picture.
+func _marks_for(golfer: String, layer: int) -> void:
+	var c := _course()
+	var from := _body(golfer).at()
+	for g: String in _figures:
+		var own := g == golfer
 		var there := GolfCourse.to_map(_view.ball(g)) if _view.has_ball(g) else from
 		var shown := _view.has_ball(g) and _match.rules.owes_shot(_match.runner.state, g) and from.distance_to(there) > 1.5
-		_view.mark("seen_ball_" + g, c.on_ground(there) + Vector3(0, 1.2, 0), "%s  %s" % ["your ball" if own else g + "_ball", _metres(from.distance_to(there))] if shown else "", RIVAL if own else YOU, -45.0 if own else -90.0, GolfView.RIVAL_LAYER)
+		_view.mark("%s_sees_ball_%s" % [golfer, g], c.on_ground(there) + Vector3(0, 1.2, 0), "%s  %s" % ["your ball" if own else g + "_ball", _metres(from.distance_to(there))] if shown else "", _view.colours[g], -45.0 if own else -90.0, layer)
+		if not own:
+			_view.mark("%s_sees_%s" % [golfer, g], _figures[g].global_position + Vector3(0, 2.3, 0), g if _body(g).swallowed == null else "", _view.colours[g], 0.0, layer)
+	for k in _match.director.creatures:
+		_view.mark("%s_sees_%s" % [golfer, k.name], GolfCourse.to_3d(k.middle().x, k.middle().y + k.size * 1.6, k.middle().z), k.name if k.is_there() else "", BEAST, 0.0, layer)
 	var goal := c.tee if _s()["phase"] == "break" else c.cup
-	_view.mark("seen_goal", c.on_ground(goal) + Vector3(0, 5.2 if _s()["phase"] == "play" else 2.6, 0), "%s  %s" % ["next tee" if _s()["phase"] == "break" else "cup", _metres(from.distance_to(goal))], Color(1, 1, 1, 0.9), 45.0, GolfView.RIVAL_LAYER)
-	_view.mark("seen_me", _figures[_me].global_position + Vector3(0, 2.3, 0), _me, YOU, 0.0, GolfView.RIVAL_LAYER)
+	_view.mark("%s_sees_goal" % golfer, c.on_ground(goal) + Vector3(0, 5.2 if _s()["phase"] == "play" else 2.6, 0), "%s  %s" % ["next tee" if _s()["phase"] == "break" else "cup", _metres(from.distance_to(goal))], Color(1, 1, 1, 0.9), 45.0, layer)
 
 
 func _text() -> void:
@@ -584,8 +762,6 @@ func _text() -> void:
 	var rows: Array[String] = []
 	for g: String in s["golfers"]:
 		var here: int = s["balls"][g]["strokes"] if s["phase"] == "play" else 0
-		if _view.is_flying(g) and here > 0 and s["balls"][g]["done"]:
-			here -= 1  # do not give the ending away
 		rows.append("%s  %d%s" % [_name(g), s["totals"][g] + here, "  (%d here)" % here if here > 0 else ""])
 	_hud.scores.text = "      ".join(rows)
 	var w := Vector2(s["wind"][0], s["wind"][1])
@@ -598,6 +774,9 @@ func _text() -> void:
 			notes.append("%s: %s%s" % [k.replace("_", " ").capitalize(), s["rules"][k], _unit(k)])
 	for l: Dictionary in s["laws"]:
 		notes.append(l["tells_players"])
+	for t: Dictionary in s["things"]:
+		if s["phase"] == "play" and not t.has("broken"):
+			notes.append("%s: %s" % [t["name"], t["tells_players"]])
 	if not _view.is_flying(_me):
 		_hud.show_sky("Wind %.0f m/s  %s" % [w.length(), _arrow(w)] if w.length() >= 0.5 else "No wind", "\n".join(notes))
 	_hud.show_journal((Input.is_key_pressed(KEY_TAB) and _demo == "") or _demo_map)
@@ -615,10 +794,12 @@ func _text() -> void:
 
 ## One line: what you can do right now.
 func _hint() -> String:
+	if _show:
+		return ""
 	if _hud.chat.visible:
 		return "Enter  say it      Esc  never mind"
 	match _mode:
-		Mode.AIM: return "A D  aim      W S  distance      Q E  club      Space  swing      F  step away"
+		Mode.AIM: return "A D  aim      W S  distance      Q E  club      Z C  curve      R B  spin      Space  swing      F  away"
 		Mode.POWER: return "Space  when the bar reaches green, for the distance you planned"
 		Mode.TIMING: return "Space  when it is back at blue, to hit it straight"
 		Mode.DOWN, Mode.THROUGH: return ""
@@ -641,7 +822,7 @@ func _hint() -> String:
 	if _body(_me).at().distance_to(_body(_rival).at()) < 12.0:
 		parts.append("1 wave  2 cheer  3 laugh  4 shrug  5 bow  6 high five  7 dance")
 	else:
-		parts.append("WASD  walk      Space  jump      X  swing      Tab  map      V  Birdie's view")
+		parts.append("WASD  walk      Space  jump      X  swing      C  kick      Tab  map      V  Birdie's view")
 	return "      ".join(parts)
 
 
@@ -659,6 +840,8 @@ func _set_mode(m: Mode) -> void:
 
 
 func _take_stance() -> void:
+	if _body(_me).is_down():
+		return
 	(_match.runner.actors[_me] as WaiActor).behaviors.interrupt("person")
 	_heading_for_ball = false
 	_hud.dismiss()
@@ -669,6 +852,8 @@ func _take_stance() -> void:
 	_hud.meter_mark = -1.0
 	_hud.show_swing(true)
 	_aim_deg = 0.0
+	_spin = 0.0
+	_curve = 0.0
 	_suggest_club()
 	_update_aim()
 
@@ -687,7 +872,7 @@ func _leave_stance() -> void:
 ## How far the club goes from this lie at full power.
 func _full() -> float:
 	var lie := _course().surface(_ball().x, _ball().y)
-	return float(_match.rules.chart(_match.runner.state)[_club]["total"]) * float(GolfCourse.SURFACE[lie]["power"])
+	return float(_match.rules.chart(_match.runner.state)[_club]["total"]) * GolfPhysics.lie_power(_club, lie)
 
 
 func _suggest_club() -> void:
@@ -714,7 +899,11 @@ func _update_aim() -> void:
 	b.club = _club
 	b.address(_ball(), _heading())
 	var up := _course().height(_course().cup.x, _course().cup.y) - _course().height(_ball().x, _ball().y)
-	var text := "%s  %s      flag %s, %.1f m %s" % [_club.capitalize(), _metres(_reach), _metres(_to_cup()), absf(up), "up" if up >= 0 else "down"]
+	var text := "%s  %s      flag %s, %.1f m %s" % [_club.replace("wood3", "3-wood").replace("iron5", "5-iron").replace("iron8", "8-iron").capitalize(), _metres(_reach), _metres(_to_cup()), absf(up), "up" if up >= 0 else "down"]
+	if _spin != 0.0:
+		text += "\n%s %d%%" % ["Backspin" if _spin > 0.0 else "Topspin", roundi(absf(_spin) * 100.0)]
+	if _curve != 0.0:
+		text += "%sbends %s %d%%" % ["\n" if _spin == 0.0 else "      ", "right" if _curve > 0.0 else "left", roundi(absf(_curve) * 100.0)]
 	_hud.club.text = text + _slope_text()
 
 
@@ -755,7 +944,7 @@ func _swing_step(delta: float) -> void:
 		Mode.DOWN:
 			b.swing = -size * (1.0 - pow(minf(1.0, _t / GolfBody.SWING_S["down"]), 2.0))
 			if _t >= GolfBody.SWING_S["down"]:
-				var why := _match.act("swing", {"club": _club, "aim_deg": _aim_deg, "power": clampf(_power, 0.005, 1.0), "slip_deg": _slip})
+				var why := _match.act("swing", {"club": _club, "aim_deg": _aim_deg, "power": clampf(_power, 0.005, 1.0), "slip_deg": _slip, "spin": _spin, "curve": _curve})
 				if why != "":
 					_hud.tell(why.capitalize() + ".")
 				_set_mode(Mode.THROUGH)
@@ -799,7 +988,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_yaw += (event as InputEventMouseMotion).relative.x * 0.004
 		_pitch = clampf(_pitch + (event as InputEventMouseMotion).relative.y * 0.003, -0.1, 1.2)
-	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed and _demo == "" and not _hud.is_asking_to_leave():
+	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed and _demo == "" and _show == null and not _hud.is_asking_to_leave():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
 		_key((event as InputEventKey).physical_keycode)
@@ -826,7 +1015,7 @@ func _key(k: Key) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			_hud.ask_to_leave(true)
 		return
-	if _hud.is_asking_to_leave() or _hud.chat.visible or _s().is_empty() or _s()["over"]:
+	if _show or _hud.is_asking_to_leave() or _hud.chat.visible or _s().is_empty() or _s()["over"]:
 		return
 	match k:
 		KEY_SPACE:
@@ -839,8 +1028,20 @@ func _key(k: Key) -> void:
 		KEY_X:
 			if _mode == Mode.WALK:
 				_swing_freely()
+		KEY_C when _mode == Mode.WALK:
+			_kick()
+		KEY_Z, KEY_C, KEY_R, KEY_B:
+			if _mode == Mode.AIM:
+				if k in [KEY_Z, KEY_C]:
+					_curve = clampf(snappedf(_curve + (0.25 if k == KEY_C else -0.25), 0.25), -1.0, 1.0)
+				else:
+					_spin = clampf(snappedf(_spin + (0.25 if k == KEY_B else -0.25), 0.25), -1.0, 1.0)
+				if float(GolfPhysics.CLUBS[_club]["bend"]) == 0.0:
+					_curve = 0.0
+					_spin = 0.0
+				_update_aim()
 		KEY_V:
-			_hud.show_picture(_eyes.get_texture() if _eyes and _seen_file != "" and not _hud.has_picture() else null)
+			_hud.show_picture(_eyes[_rival].get_texture() if _eyes.has(_rival) and _seen_file != "" and not _hud.has_picture() else null)
 		KEY_F:
 			if _mode == Mode.WALK:
 				_go()

@@ -5,12 +5,15 @@ extends WaiRuleset
 ## from the cup first. Fewest strokes over all holes wins.
 ##
 ## Phases: "break" (the World may change something, everyone walks to the next
-## tee) and "play" (a hole). The World acts only in a break, so nothing changes
-## while a hole is played, and what it changes besides the land lasts one hole.
+## tee) and "play" (a hole). The World builds only in a break, so land and rules
+## hold still while a hole is played, and what it changes besides the land lasts
+## one hole. What its code does (see below) happens during play.
 ##
-## The World's operations are land, weather, physics, rules as data and "laws",
-## which are rules written as code (GolfRuleCode). Which of these it may use
-## follows its role's power. A bad operation is refused on its own with a
+## The World's operations are land, weather, physics, rules as data, "laws",
+## which are rules of flight written as code (GolfRuleCode), and "things", which
+## are programs that run while a hole is played, with a body or without one
+## (GolfCreature). Which of these it may use follows its role's power.
+## A bad operation is refused on its own with a
 ## reason; the rest still happen. Refusals are public, because the World may
 ## already have promised what was refused.
 
@@ -21,6 +24,9 @@ const CLEARANCE := 6.0       # no pond this close to a tee or cup
 const CUP_SHIFT := 15.0
 const BALL_REACH := 2.5      # a golfer must stand this close to the ball to hit it
 const GIMME := 3.0           # a putt this short may be conceded
+const KICK_REACH := 1.6
+const KICK_MPS := 6.0        # the hardest kick
+const KICK_COST := 1         # strokes for moving any resting ball with your feet
 const HEARING_M := 25.0      # gestures are noticed this near
 const GESTURES: PackedStringArray = ["wave", "cheer", "laugh", "shrug", "bow", "high_five", "dance"]
 
@@ -46,6 +52,18 @@ const LAND := {
 		["water", 26.0, 170.0, 10.0], ["sand", 57.0, 112.0, 4.5],
 		["sand", 166.0, 96.0, 4.5], ["water", 262.0, 92.0, 8.0], ["sand", 120.0, 164.0, 5.0],
 	],
+	# Obstacles, in each hole's own frame: along from the tee, right of the line to the green.
+	"obstacles": [
+		[{"surface": "gravel", "along": 82, "right": -9, "radius": 6}, {"object": "log", "along": 58, "right": 7, "size": 9, "angle_deg": 12}, {"object": "bumper", "along": 118, "right": -12, "size": 1.5}],
+		[{"surface": "deep_rough", "along": 105, "right": 4, "radius": 7}, {"object": "ramp", "along": 128, "right": 14, "size": 5, "toward_deg": -8}, {"object": "rock", "along": 150, "right": -8, "size": 2}, {"surface": "mud", "along": 60, "right": 6, "radius": 6}],
+		[{"object": "windmill", "along": 72, "right": 0, "size": 12, "toward_deg": 0}, {"surface": "gravel", "along": 98, "right": 9, "radius": 5}],
+		[{"surface": "boost", "along": 58, "right": 10, "radius": 6, "toward_deg": 4}, {"object": "log", "along": 122, "right": -4, "size": 12, "angle_deg": -10}, {"surface": "lava", "along": 132, "right": 16, "radius": 5}, {"surface": "deep_rough", "along": 120, "right": -20, "radius": 8}],
+		[{"object": "fan", "along": 55, "right": 0, "size": 7, "toward_deg": 90}, {"object": "rock", "along": 88, "right": -9, "size": 1.8}],
+		[{"object": "portal", "along": 50, "right": 9, "size": 1.8, "exit_along": 118, "exit_right": -10}, {"surface": "mud", "along": 112, "right": 8, "radius": 6}, {"object": "bumper", "along": 134, "right": -9, "size": 1.5}],
+		[{"surface": "ice", "along": 88, "right": 8, "radius": 6}, {"object": "log", "along": 72, "right": -5, "size": 10, "angle_deg": 0}, {"surface": "gravel", "along": 46, "right": 5, "radius": 6}],
+		[{"object": "fan", "along": 72, "right": 4, "size": 6, "toward_deg": 180}, {"surface": "deep_rough", "along": 88, "right": -9, "radius": 6}, {"object": "rock", "along": 92, "right": 10, "size": 2}],
+		[{"surface": "boost", "along": 95, "right": -14, "radius": 6, "toward_deg": 6}, {"object": "windmill", "along": 150, "right": 4, "size": 14, "toward_deg": 0}, {"surface": "lava", "along": 170, "right": -20, "radius": 5}, {"surface": "rubber", "along": 120, "right": 12, "radius": 5}],
+	],
 }
 
 ## Rules the World may set as data: [lowest, highest, default].
@@ -70,7 +88,7 @@ var ai_golfers: PackedStringArray = []
 var world_id := ""
 var personas: Dictionary = {}
 var _course: GolfCourse
-var _course_key := ""
+var _course_key := 0
 var _charts: Dictionary = {}
 
 
@@ -121,10 +139,18 @@ func apply(state: WaiWorldState, event: WaiEvent) -> void:
 			s.merge({
 				"golfers": p["golfers"], "world": p["world"], "holes": p["holes"], "layout": (p["layout"] as Dictionary).duplicate(true),
 				"totals": totals, "balls": balls, "card": [], "hole": -1, "phase": "break", "next_id": 1, "over": false,
-				"laws": [], "rules": normal_rules(), "physics": GolfPhysics.NORMAL.duplicate(), "wind": p["wind"], "quiet_holes": 0,
+				"things": [], "break_changes": 0, "break_tries": 0, "laws": [], "rules": normal_rules(), "physics": GolfPhysics.NORMAL.duplicate(), "wind": p["wind"], "quiet_holes": 0,
 			}, true)
 		"golf.changed":
 			_apply_change(s, p["change"])
+			if s["phase"] == "break":
+				s["break_changes"] = int(s["break_changes"]) + 1
+		"golf.world_tries_again":
+			s["break_tries"] = int(s["break_tries"]) + 1
+		"golf.code_broke":
+			for t: Dictionary in s["things"]:
+				if t["name"] == p["name"]:
+					t["broken"] = p["error"]
 		"golf.world_acted":
 			s["quiet_holes"] = 0 if int(p["changes"]) > 0 else int(s["quiet_holes"]) + 1
 		"golf.hole_started":
@@ -134,13 +160,26 @@ func apply(state: WaiWorldState, event: WaiEvent) -> void:
 				s["balls"][g] = {"at": p["balls"][g], "strokes": 0, "done": false, "holed": false, "moving": false}
 		"golf.shot":
 			var b: Dictionary = s["balls"][event.actor]
-			b["at"] = p["ends_at"]
+			b["strokes"] = p["strokes"]
+			b["moving"] = true
+		"golf.ball_knocked":
+			s["balls"][p["ball"]]["moving"] = true
+			if int(p["costs"]) > 0:
+				var b: Dictionary = s["balls"][event.actor]
+				b["strokes"] = mini(int(b["strokes"]) + int(p["costs"]), maxi(int(b["strokes"]), int(config.get("max_strokes", 8))))
+		"golf.fined":
+			var b: Dictionary = s["balls"][p["golfer"]]
+			b["strokes"] = maxi(int(b["strokes"]) + int(p["strokes"]), 0)
+		"golf.ball_at_rest":
+			var b: Dictionary = s["balls"][event.actor]
+			b["at"] = p["at"]
 			b["strokes"] = p["strokes"]
 			b["done"] = p["done"]
 			b["holed"] = p["outcome"] == "holed"
-			b["moving"] = true
-		"golf.ball_at_rest":
-			s["balls"][event.actor]["moving"] = false
+			b["moving"] = false
+		"golf.time_up":
+			for g: String in p["strokes"]:
+				s["balls"][g].merge({"strokes": p["strokes"][g], "done": true, "holed": false, "moving": false}, true)
 		"golf.conceded":
 			var b: Dictionary = s["balls"][p["to"]]
 			b["strokes"] = p["strokes"]
@@ -155,6 +194,14 @@ func apply(state: WaiWorldState, event: WaiEvent) -> void:
 			s["over"] = int(s["hole"]) + 1 >= int(s["holes"])
 			s["phase"] = "break"
 			s["laws"] = []
+			s["break_changes"] = 0
+			s["break_tries"] = 0
+			var lasting: Array = []
+			for t: Dictionary in s["things"]:
+				t["holes_left"] = int(t["holes_left"]) - 1
+				if t["holes_left"] > 0 and not t.has("broken"):
+					lasting.append(t)
+			s["things"] = lasting
 			s["rules"] = normal_rules()
 			s["physics"] = GolfPhysics.NORMAL.duplicate()
 			s["wind"] = p["next_wind"]
@@ -171,7 +218,7 @@ func current_hole(state: WaiWorldState) -> int:
 
 
 func course(state: WaiWorldState) -> GolfCourse:
-	var key := JSON.stringify(state.data["layout"]["features"]) + JSON.stringify(state.data["layout"]["holes"].map(func(h: Dictionary) -> Array: return h["cup"]))
+	var key: int = (state.data["layout"] as Dictionary).hash()
 	if key != _course_key:
 		_course_key = key
 		_course = GolfCourse.build(state.data["layout"])
@@ -183,6 +230,14 @@ func chart(state: WaiWorldState) -> Dictionary:
 	var key := JSON.stringify(state.data["physics"])
 	if not _charts.has(key):
 		_charts[key] = GolfPhysics.club_chart(state.data["physics"])
+	return _charts[key]
+
+
+## What spin and curve do to a full shot under the physics in force.
+func shaping(state: WaiWorldState) -> Dictionary:
+	var key := "shaped" + JSON.stringify(state.data["physics"])
+	if not _charts.has(key):
+		_charts[key] = GolfPhysics.shaping_chart(state.data["physics"])
 	return _charts[key]
 
 
@@ -228,7 +283,7 @@ func available_actions(actor_id: String, state: WaiWorldState) -> Array[Dictiona
 		if may_change(state):
 			out.append({
 				"name": "shape_world",
-				"description": "Change something for the next hole. At most %d change(s), applied in order." % int(config["changes_per_break"]),
+				"description": "Change things for the next hole. At most %d change(s), applied in order." % (int(config["changes_per_break"]) - int(state.data["break_changes"])),
 				"args": _object({"changes": {"type": "array", "items": {"anyOf": _change_schemas()}}}),
 			})
 		return out
@@ -264,12 +319,14 @@ func can_concede_to(state: WaiWorldState, golfer: String) -> String:
 ## GolfDirector asks again, a few times at most, so bad answers cannot loop.
 func wakes(actor_id: String, event: WaiEvent) -> bool:
 	if actor_id == world_id:
-		return event.type == "golf.hole_ended" and int(event.payload["next_hole"]) >= 0
+		return event.type == "golf.world_tries_again" or (event.type == "golf.hole_ended" and int(event.payload["next_hole"]) >= 0)
 	if not actor_id in ai_golfers:
 		return false
 	if event.actor == actor_id:
 		match event.type:
 			"golf.ball_at_rest":
+				return true
+			"golf.back_up":  # knocked over or swallowed, and on its feet again
 				return true
 			"behavior.finished", "behavior.failed":  # what it did by itself is done: what next?
 				var stroke: bool = event.payload["behavior"] == "play_shot" or event.payload.get("result", {}).get("hit") == "your ball"
@@ -280,10 +337,16 @@ func wakes(actor_id: String, event: WaiEvent) -> bool:
 			return true
 		"golf.hole_ended":
 			return int(event.payload["next_hole"]) >= 0
-		"actor.said":
-			return not event.actor in ai_golfers and event.actor != world_id
+		"actor.said":  # two AIs may talk for a while, but not for ever
+			return event.actor != world_id and (not event.actor in ai_golfers or may_act_alone.call(actor_id))
 		"golf.gestured", "golf.swung", "body.jumped":
 			return not event.actor in ai_golfers and bodies != null and bodies.distance(actor_id, event.actor) <= HEARING_M
+		"golf.ball_struck":  # hit, but still standing
+			return event.payload["golfer"] == actor_id and not event.payload["fell"]
+		"golf.ball_knocked":  # somebody moved my ball
+			return event.payload["ball"] == actor_id and event.payload["how"] == "kick"
+		"golf.creature_near":
+			return event.payload["golfer"] == actor_id
 		"golf.ball_at_rest":  # only what is worth a word, or a conceded putt
 			return not event.actor in ai_golfers and (event.payload["outcome"] != "rest" or float(event.payload["to_cup"]) < 1.2)
 	return false
@@ -298,10 +361,10 @@ func _change_schemas() -> Array:
 	var out: Array = [
 		_op("raise", "A smooth hill (positive height) or hollow (negative), in metres.", place.merged({
 			"radius": _num(4, 40), "height": _num(-10, 14)})),
-		_op("paint", "Lay a round patch of ground. Water costs a penalty, sand kills distance, ice barely slows a ball, rubber bounces it.", place.merged({
-			"surface": {"type": "string", "enum": ["rough", "fairway", "green", "sand", "water", "ice", "rubber"]}, "radius": _num(2, 25)})),
-		_op("place", "Put an object down. size: tree height 3-25, rock radius 1-6, bumper radius 1-4 (throws the ball back), wall length 3-30 (3 m high, crosses the line of play; angle_deg turns it).", place.merged({
-			"object": {"type": "string", "enum": Array(GolfCourse.OBJECTS)}, "size": _num(1, 30), "angle_deg": _num(-90, 90)}), ["angle_deg"]),
+		_op("paint", "Lay a round patch of ground. Water and lava cost a penalty, sand, mud and deep_rough kill distance, gravel deflects, ice barely slows a ball, rubber bounces it, boost drives a rolling ball toward_deg (0 = tee to cup, 90 = right).", place.merged({
+			"surface": {"type": "string", "enum": Array(GolfCourse.SURFACES).filter(func(k: String) -> bool: return k != "tee")}, "radius": _num(2, 25), "toward_deg": _num(-180, 180)}), ["toward_deg"]),
+		_op("place", "Put an object down. size: tree height 3-25, rock radius 1-6, bumper radius 1-4 (throws the ball back), wall length 3-30 (3 m high) and log length 3-20 (0.9 m high), both across the line of play unless angle_deg turns them, ramp length 3-12 (launches a rolling ball toward_deg), fan radius 2-8 (a column of wind that pushes balls in the air toward_deg), windmill height 6-18 (turning blades swat balls), portal radius 1-3 (balls and people come out at exit_along, exit_right, and the other way round).", place.merged({
+			"object": {"type": "string", "enum": Array(GolfCourse.OBJECTS)}, "size": _num(1, 30), "angle_deg": _num(-90, 90), "toward_deg": _num(-180, 180), "exit_along": {"type": "number"}, "exit_right": {"type": "number"}}), ["angle_deg", "toward_deg", "exit_along", "exit_right"]),
 		_op("remove", "Take away something you or the course put there, by id.", {"id": {"type": "integer"}}),
 		_op("move_cup", "Move the cup, up to %d m." % int(CUP_SHIFT), place),
 		_op("wind", "Wind for the next hole, in m/s. toward_deg: 0 blows from tee to cup, 90 blows to the right, 180 blows back at the tee.", {
@@ -319,6 +382,14 @@ func _change_schemas() -> Array:
 			"trigger": {"type": "string", "enum": GolfRuleCode.TRIGGERS.keys()},
 			"when": {"type": "string", "description": "Condition expression; empty means always."},
 			"set": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Output name to expression."}}, ["when"]))
+		out.append(_op("write_code", "Write a program that runs while the next hole(s) are played: a creature, a machine, a ghost, or a rule of play without a body.", place.merged({
+			"name": {"type": "string", "description": "Short name the golfers will see and may call it by."},
+			"tells_players": {"type": "string", "description": "What the golfers are told about it, in plain words. Hint at how it can be handled."},
+			"look": {"type": "string", "enum": GolfCreature.LOOKS, "description": "parts = built from your own `parts`; none = no body."},
+			"parts": {"type": "array", "items": _object({"shape": {"type": "string", "enum": GolfCreature.SHAPES}, "at": {"type": "array", "items": {"type": "number"}, "description": "[forward, up, right] of its middle, metres at size 1"},
+				"size": {"type": "array", "items": {"type": "number"}, "description": "[length, height, width]"}, "colour": {"type": "string", "description": "#rrggbb"}})},
+			"size": _num(0.3, 8), "holes": {"type": "integer", "minimum": 1, "maximum": 3}, "source": {"type": "string"}}), ["parts", "holes", "size"]))
+		out.append(_op("dismiss", "Send away something you wrote with write_code, by name.", {"name": {"type": "string"}}))
 	return out
 
 
@@ -348,6 +419,21 @@ func validate(actor_id: String, intent: WaiIntent, state: WaiWorldState) -> Stri
 				return "power must be between 0 and 1"
 			if bodies and GolfCourse.to_map(bodies.position_of(actor_id)).distance_to(ball_at(state, actor_id)) > BALL_REACH:
 				return "you must stand at your ball"
+			if bodies and (bodies as GolfPlaces).bodies[actor_id].is_down():
+				return "you are on the ground"
+			for k: String in ["spin", "curve"]:
+				if a.has(k) and not (_is_num(a[k]) and absf(a[k]) <= 1.0):
+					return "%s must be between -1 and 1" % k
+		"kick":
+			var of := str(a.get("ball", ""))
+			if s["phase"] != "play" or not s["balls"].has(of) or s["balls"][of]["done"] or s["balls"][of]["moving"]:
+				return "there is no resting ball of that name"
+			if int(s["balls"][of]["strokes"]) == 0:
+				return "a ball on the tee may not be kicked"
+			if not _is_num(a.get("heading")) or not _is_num(a.get("power")):
+				return "power and direction must be numbers"
+			if bodies and GolfCourse.to_map(bodies.position_of(actor_id)).distance_to(ball_at(state, of)) > KICK_REACH:
+				return "you must stand at that ball"
 		"concede":
 			if can_concede_to(state, actor_id) == "":
 				return "there is no short putt to concede"
@@ -380,7 +466,7 @@ func _nearest_other(golfer: String, s: Dictionary) -> float:
 
 ## Swinging needs the body, so a mind cannot do it behind its behaviour's back.
 func holds_body(action: String) -> bool:
-	return action == "swing"
+	return action in ["swing", "kick"]
 
 
 func resolve(intents: Dictionary, state: WaiWorldState, rng: RandomNumberGenerator) -> Array[WaiEvent]:
@@ -388,7 +474,10 @@ func resolve(intents: Dictionary, state: WaiWorldState, rng: RandomNumberGenerat
 	var intent: WaiIntent = intents[id]
 	match intent.action:
 		"swing":
-			return _resolve_swing(id, intent.args, state, rng)
+			return [_resolve_swing(id, intent.args, state, rng)]
+		"kick":
+			var way := Vector2.from_angle(float(intent.args["heading"])) * clampf(intent.args["power"], 0.1, 1.0) * KICK_MPS
+			return [WaiEvent.make("golf.ball_knocked", {"ball": intent.args["ball"], "how": "kick", "velocity": [snappedf(way.x, 0.01), 0.4, snappedf(way.y, 0.01)], "costs": KICK_COST}, id)]
 		"concede":
 			var to := can_concede_to(state, id)
 			return [WaiEvent.make("golf.conceded", {"to": to, "strokes": int(state.data["balls"][to]["strokes"]) + 1}, id)]
@@ -404,6 +493,8 @@ func resolve(intents: Dictionary, state: WaiWorldState, rng: RandomNumberGenerat
 func _resolve_world(intent: WaiIntent, state: WaiWorldState) -> Array[WaiEvent]:
 	var events: Array[WaiEvent] = []
 	var made := 0
+	var before := int(state.data["break_changes"])
+	var try_again := false
 	var next := current_hole(state)
 	if intent.action == "shape_world":
 		var draft := WaiWorldState.new()
@@ -411,7 +502,7 @@ func _resolve_world(intent: WaiIntent, state: WaiWorldState) -> Array[WaiEvent]:
 		for raw: Variant in intent.args["changes"]:
 			var why := ""
 			var change := {}
-			if made >= int(config["changes_per_break"]):
+			if before + made >= int(config["changes_per_break"]):
 				why = "only %d change(s) between holes" % int(config["changes_per_break"])
 			elif typeof(raw) != TYPE_DICTIONARY:
 				why = "a change must be an object"
@@ -419,7 +510,10 @@ func _resolve_world(intent: WaiIntent, state: WaiWorldState) -> Array[WaiEvent]:
 				change = (raw as Dictionary).duplicate(true)
 				why = _judge(change, draft.data, course(draft))
 			if why != "":
-				events.append(WaiEvent.make("golf.change_refused", {"change": raw, "reason": why}, world_id))
+				# Code rarely works at the first try; its author may mend it before anyone hears.
+				var mend: bool = change.get("op") in ["write_code", "write_law"] and int(state.data["break_tries"]) < int(config.get("code_tries", 2))
+				try_again = try_again or mend
+				events.append(WaiEvent.make("golf.change_refused", {"change": raw, "reason": why}, world_id, [world_id] if mend else WaiEvent.PUBLIC))
 				continue
 			if change["op"] in ["raise", "paint", "place"]:
 				change["id"] = int(draft.data["next_id"])
@@ -428,7 +522,10 @@ func _resolve_world(intent: WaiIntent, state: WaiWorldState) -> Array[WaiEvent]:
 			_apply_change(draft.data, change)
 			events.append(WaiEvent.make("golf.changed", {"change": change}, world_id))
 			made += 1
-	events.append(WaiEvent.make("golf.world_acted", {"changes": made}, world_id))
+	if try_again:
+		events.append(WaiEvent.make("golf.world_tries_again", {"changes_kept": made}, world_id, [world_id]))
+		return events
+	events.append(WaiEvent.make("golf.world_acted", {"changes": before + made}, world_id))
 	var tee: Array = state.data["layout"]["holes"][next]["tee"]
 	var balls := {}
 	var i := 0
@@ -473,25 +570,39 @@ func _judge(c: Dictionary, s: Dictionary, ground: GolfCourse) -> String:
 		var at_map := ground.from_hole(Vector2(clampf(c["along"], -15.0, length + 25.0), clampf(c["right"], -45.0, 45.0)))
 		c["along"] = snappedf(clampf(at_map.x, ground.low.x, ground.high.x), 0.1)
 		c["right"] = snappedf(clampf(at_map.y, ground.low.y, ground.high.y), 0.1)
+	if c.get("object") == "portal":
+		if not (_is_num(c.get("exit_along")) and _is_num(c.get("exit_right"))):
+			return "a portal needs exit_along and exit_right"
+		var out_at := ground.from_hole(Vector2(clampf(c["exit_along"], -15.0, ground.tee.distance_to(cup) + 25.0), clampf(c["exit_right"], -45.0, 45.0)))
+		c["exit_along"] = snappedf(clampf(out_at.x, ground.low.x, ground.high.x), 0.1)
+		c["exit_right"] = snappedf(clampf(out_at.y, ground.low.y, ground.high.y), 0.1)
+	else:
+		c.erase("exit_along")
+		c.erase("exit_right")
+	if op != "wind" and (c.get("surface") == "boost" or c.get("object") in ["ramp", "fan", "windmill"]):
+		c["toward_deg"] = float(c.get("toward_deg", 0.0))
 	if c.has("toward_deg"):
 		c["toward_deg"] = snappedf(c["toward_deg"] + rad_to_deg(ground.axis), 0.1)
-	if c.get("object") == "wall":
+	if c.get("object") in ["wall", "log"]:
 		c["angle_deg"] = snappedf(float(c.get("angle_deg", 0.0)) + rad_to_deg(ground.axis), 0.1)
 	var at := Vector2(c.get("along", 0.0), c.get("right", 0.0))
 	if op in ["raise", "paint", "place"] and layout["features"].size() >= MAX_FEATURES:
 		return "the course is full; remove something first"
 	match op:
 		"paint":
-			if c["surface"] == "water":
+			if GolfCourse.swallows_ball(c["surface"]):
 				var gap := _nearest_spot(at, layout) - float(c["radius"])
 				if gap < CLEARANCE:
-					return "water must stay %d m from every tee and cup; this is %.1f m short" % [int(CLEARANCE), CLEARANCE - gap]
+					return "%s must stay %d m from every tee and cup; this is %.1f m short" % [c["surface"], int(CLEARANCE), CLEARANCE - gap]
 		"place":
-			var size_max: float = {"tree": 25.0, "rock": 6.0, "bumper": 4.0, "wall": 30.0}[c["object"]]
-			c["size"] = clampf(c["size"], 3.0 if c["object"] in ["tree", "wall"] else 1.0, size_max)
-			var reach: float = c["size"] if c["object"] in ["rock", "bumper"] else 1.0
+			var size_max: float = {"tree": 25.0, "rock": 6.0, "bumper": 4.0, "wall": 30.0, "log": 20.0, "ramp": 12.0, "fan": 8.0, "windmill": 18.0, "portal": 3.0}[c["object"]]
+			var size_min: float = {"tree": 3.0, "wall": 3.0, "log": 3.0, "ramp": 3.0, "fan": 2.0, "windmill": 6.0}.get(c["object"], 1.0)
+			c["size"] = clampf(c["size"], size_min, size_max)
+			var reach: float = {"rock": c["size"], "bumper": c["size"], "portal": c["size"], "ramp": c["size"] * 0.5, "windmill": c["size"] * 0.1}.get(c["object"], 1.0)
 			var gap := _nearest_spot(at, layout) - reach
-			if c["object"] == "wall":
+			if c["object"] == "portal":
+				gap = minf(gap, _nearest_spot(Vector2(c["exit_along"], c["exit_right"]), layout) - reach)
+			if c["object"] in ["wall", "log"]:
 				gap = INF
 				var half := Vector2.from_angle(deg_to_rad(c.get("angle_deg", 0.0)) + PI / 2.0) * float(c["size"]) * 0.5
 				for p in _key_spots(layout):
@@ -530,6 +641,20 @@ func _judge(c: Dictionary, s: Dictionary, ground: GolfCourse) -> String:
 			if not known and s["laws"].size() >= int(config["max_laws"]):
 				return "only %d law(s) per hole" % int(config["max_laws"])
 			return GolfRuleCode.problem(c)
+		"write_code":
+			c["name"] = str(c["name"]).strip_edges().left(30)
+			c["tells_players"] = str(c["tells_players"]).left(200)
+			if c["name"] == "" or c["tells_players"] == "":
+				return "it needs a name and a word to the golfers"
+			c["size"] = float(c.get("size", 1.0))
+			c["holes"] = roundi(c.get("holes", 1))
+			var known: bool = s["things"].any(func(t: Dictionary) -> bool: return t["name"] == c["name"])
+			if not known and s["things"].size() >= int(config.get("max_creatures", 2)):
+				return "only %d things at a time; dismiss one first" % int(config.get("max_creatures", 2))
+			return GolfCreature.problem(c)
+		"dismiss":
+			if not s["things"].any(func(t: Dictionary) -> bool: return t["name"] == c["name"]):
+				return "there is no %s" % c["name"]
 	return ""
 
 
@@ -573,35 +698,54 @@ static func _apply_change(s: Dictionary, c: Dictionary) -> void:
 		"write_law":
 			s["laws"] = s["laws"].filter(func(l: Dictionary) -> bool: return l["name"] != c["name"])
 			s["laws"].append(c.duplicate(true))
+		"write_code":
+			s["things"] = s["things"].filter(func(t: Dictionary) -> bool: return t["name"] != c["name"])
+			var thing := c.duplicate(true)
+			thing["holes_left"] = int(c["holes"])
+			s["things"].append(thing)
+		"dismiss":
+			s["things"] = s["things"].filter(func(t: Dictionary) -> bool: return t["name"] != c["name"])
 
 
-func _resolve_swing(g: String, a: Dictionary, state: WaiWorldState, rng: RandomNumberGenerator) -> Array[WaiEvent]:
-	var s := state.data
-	var ball: Dictionary = s["balls"][g]
-	var ground := course(state)
-	var shot := {"club": a["club"], "aim_deg": float(a["aim_deg"]) + float(a.get("slip_deg", 0.0)), "power": float(a["power"])}
+## The ball leaves the club. Where it ends up depends on what it meets on the way;
+## GolfDirector flies it and rest_events() closes the stroke.
+func _resolve_swing(g: String, a: Dictionary, state: WaiWorldState, rng: RandomNumberGenerator) -> WaiEvent:
+	var ball: Dictionary = state.data["balls"][g]
+	var shot := {"club": a["club"], "aim_deg": float(a["aim_deg"]) + float(a.get("slip_deg", 0.0)), "power": float(a["power"]),
+		"spin": float(a.get("spin", 0.0)), "curve": float(a.get("curve", 0.0))}
 	if g in ai_golfers:  # a person's hands add their own error; a model's need some
 		shot["aim_deg"] += rng.randfn(0.0, float(config["aim_error_deg"]))
 		shot["power"] = clampf(shot["power"] * (1.0 + rng.randfn(0.0, float(config["power_error"]))), 0.005, 1.0)
-	var from := ball_at(state, g)
-	var r := GolfPhysics.fly(ground, from, shot, env(state, g))
-	var strokes: int = int(ball["strokes"]) + 1 + int(r["penalty"])
+	return WaiEvent.make("golf.shot", {
+		"club": shot["club"], "aim_deg": snappedf(shot["aim_deg"], 0.1), "power": snappedf(shot["power"], 0.001), "spin": snappedf(shot["spin"], 0.01), "curve": snappedf(shot["curve"], 0.01),
+		"from": ball["at"], "strokes": int(ball["strokes"]) + 1,
+	}, g)
+
+
+## What a ball that has stopped means: strokes, penalties, and where it is played from next.
+func rest_events(g: String, flight: GolfFlight, state: WaiWorldState) -> Array[WaiEvent]:
+	var s := state.data
+	var ball: Dictionary = s["balls"][g]
+	var ground := course(state)
+	var r := flight.report()
+	var stroke := flight.how == "stroke"
+	var strokes := int(ball["strokes"]) + (int(r["penalty"]) if stroke else 0)
 	var ends: Array = r["end"]
-	if r["outcome"] in ["water", "out"]:
-		strokes += int(s["rules"]["%s_penalty" % r["outcome"]])
-		ends = ball["at"]  # play again from the same spot
-	strokes = maxi(strokes, 1)
+	if r["outcome"] in ["water", "lava", "out"]:
+		if stroke:
+			strokes += int(s["rules"]["out_penalty" if r["outcome"] == "out" else "water_penalty"])
+		ends = [snappedf(flight.from.x, 0.01), snappedf(flight.from.y, 0.01)]  # play again from the same spot
+	strokes = maxi(strokes, 1 if stroke or r["outcome"] == "holed" else 0)
 	var picked_up: bool = r["outcome"] != "holed" and strokes >= int(config["max_strokes"])
 	if picked_up:
 		strokes = int(config["max_strokes"])
 	var end := Vector2(ends[0], ends[1])
-	var events: Array[WaiEvent] = [WaiEvent.make("golf.shot", {
-		"club": shot["club"], "aim_deg": snappedf(shot["aim_deg"], 0.1), "power": snappedf(shot["power"], 0.001),
-		"from": ball["at"], "ends_at": ends, "outcome": r["outcome"], "surface": ground.surface(end.x, end.y),
-		"distance": snappedf(from.distance_to(Vector2(r["end"][0], r["end"][1])), 0.1),
+	var events: Array[WaiEvent] = [WaiEvent.make("golf.ball_at_rest", {
+		"at": ends, "outcome": r["outcome"], "how": flight.how, "surface": ground.surface(end.x, end.y),
+		"distance": snappedf(flight.from.distance_to(flight.at()), 0.1),
 		"to_cup": 0.0 if r["outcome"] == "holed" else snappedf(end.distance_to(ground.cup), 0.1), "strokes": strokes, "law_penalty": r["penalty"],
-		"laws_fired": r["laws_fired"], "came_back_m": _came_back(from, r["track"]), "done": r["outcome"] == "holed" or picked_up, "picked_up": picked_up,
-		"seconds": r["seconds"], "hits": r["hits"], "track": r["track"],
+		"laws_fired": r["laws_fired"], "came_back_m": _came_back(flight.from, r["track"]), "done": r["outcome"] == "holed" or picked_up, "picked_up": picked_up,
+		"seconds": r["seconds"], "hits": r["hits"].slice(0, 10), "track": r["track"],
 	}, g)]
 	for name: String in r["laws_broken"]:
 		events.append(WaiEvent.make("golf.law_broke", {"name": name, "reason": "its code failed while a ball was moving"}, world_id))
@@ -637,7 +781,7 @@ func env(state: WaiWorldState, golfer: String) -> Dictionary:
 	var s := state.data
 	return {
 		"wind": s["wind"], "physics": s["physics"], "laws": s["laws"], "cup_radius": float(s["rules"]["cup_radius"]),
-		"facts": {"strokes": int(s["balls"][golfer]["strokes"]) + 1, "behind": behind(state, golfer)},
+		"facts": {"strokes": int(s["balls"][golfer]["strokes"]) + (0 if s["balls"][golfer]["moving"] else 1), "behind": behind(state, golfer)},
 	}
 
 
@@ -676,6 +820,21 @@ func _lay_out(rng: RandomNumberGenerator) -> Dictionary:
 	var features: Array = []
 	for f: Array in LAND["features"]:
 		features.append({"op": "paint", "surface": f[0], "along": f[1], "right": f[2], "radius": f[3]})
+	for i in holes.size():
+		var tee := Vector2(holes[i]["tee"][0], holes[i]["tee"][1])
+		var axis := (Vector2(holes[i]["green"][0], holes[i]["green"][1]) - tee).angle()
+		for o: Dictionary in LAND["obstacles"][i] if config.get("obstacles", true) else []:
+			var f: Dictionary = o.duplicate()
+			f["op"] = "paint" if o.has("surface") else "place"
+			for k: Array in [["along", "right"], ["exit_along", "exit_right"]]:
+				if o.has(k[0]):
+					var p := tee + Vector2(o[k[0]], o[k[1]]).rotated(axis)
+					f[k[0]] = snappedf(p.x, 0.1)
+					f[k[1]] = snappedf(p.y, 0.1)
+			for k: String in ["toward_deg", "angle_deg"]:
+				if o.has(k):
+					f[k] = snappedf(float(o[k]) + rad_to_deg(axis), 0.1)
+			features.append(f)
 	var trees := 0
 	var low := Vector2(LAND["low"][0], LAND["low"][1])
 	var high := Vector2(LAND["high"][0], LAND["high"][1])
@@ -699,7 +858,9 @@ static func _room_for_tree(p: Vector2, holes: Array, features: Array) -> bool:
 		if GolfCourse.line_distance(line, p) < 17.0:
 			return false
 	for f: Dictionary in features:
-		if p.distance_to(Vector2(f["along"], f["right"])) < float(f.get("radius", 3.0)) + 4.0:
+		if p.distance_to(Vector2(f["along"], f["right"])) < float(f.get("radius", 3.0)) + (8.0 if f.get("object") == "windmill" else 4.0):
+			return false
+		if f.has("exit_along") and p.distance_to(Vector2(f["exit_along"], f["exit_right"])) < 7.0:
 			return false
 	return true
 

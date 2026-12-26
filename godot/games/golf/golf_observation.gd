@@ -4,10 +4,51 @@ extends RefCounted
 ## person sees on screen, measured from their own ball.
 
 const RESTRAINT := {
+	"wild": "Be a menace, and be original. Act at every break. Plain hazards bore everybody: think of things no golf course has ever done, in the land, in the sky, in the rules and above all in code. Something that hunts the golfers, steals balls, changes its mind, holds a grudge, can be talked to, bribed, beaten or outwitted. Build on what happened: come back to earlier jokes, answer what they said, punish swagger, spoil a lead. Nothing is off limits except boredom, and never do the same trick twice.",
 	"high": "Hold back. Most holes should be plain golf: do nothing on about two of every three breaks. Quiet makes the rare change matter. Being idle or bored is no reason to act. But never changing anything is dull too: when you have left two or more in a row alone, one small, playful change that treats everyone alike is welcome.",
 	"medium": "Be sparing. Leave about every second hole alone.",
 	"low": "Be lively. Change something at most breaks, but let the odd hole be plain golf.",
 }
+
+
+const OBJECT_NOTES := {
+	"log": "0.9 m high, stops a rolling ball", "ramp": "launches a rolling ball", "fan": "wind that pushes a ball in the air, up to 28 m high", "windmill": "turning blades that swat balls near the ground and up to its top",
+	"portal": "balls and people that enter come out at its other end", "bumper": "throws the ball back faster", "wall": "3 m high",
+}
+const EXAMPLE := """
+var angry = 0
+var victim = ""
+
+func start():
+	say("Who woke me?")
+
+func tick(dt):
+	angry = max(0, angry - dt * 0.1)
+	if holding() != "":
+		fly_to(pos("tee"), 6, 7)
+		if distance(pos("me"), pos("tee")) < 15: drop_ball(Vector2(8, 0), 3)
+		return
+	victim = nearest_golfer()
+	if victim == "" or time() < 12:
+		fly_to(pos("cup") + rotated(Vector2(20, 0), time() * 0.4), 9, 6)
+		return
+	var gap = distance(pos("me"), pos(victim))
+	walk_to(pos(victim), 4 + angry)
+	if gap < 8 and angry > 2: breathe_fire(pos(victim))
+
+func touched(who):
+	if swallow(who, 3): say("Crunchy.")
+
+func hit_by_club(who, power):
+	angry += 1
+	push(who, (pos(who) - pos("me")) * 2)
+	if angry > 4:
+		say("Enough! I am going home.")
+		vanish()
+
+func heard(who, text):
+	if "sorry" in text: angry = 0
+"""
 
 
 static func golfer(rules: GolfRules, id: String, state: WaiWorldState) -> Dictionary:
@@ -18,6 +59,9 @@ static func golfer(rules: GolfRules, id: String, state: WaiWorldState) -> Dictio
 		"score": _score_line(rules, id, state),
 		"company": _company(rules, id, state),
 	}
+	var things := _creatures(rules, id, state)
+	if not things.is_empty():
+		facts["written_by_the_world"] = things
 	if rules.bodies:
 		facts["places"] = _places(rules, id, state, ground)
 	if s["phase"] == "break":
@@ -64,11 +108,31 @@ static func _places(rules: GolfRules, id: String, state: WaiWorldState, ground: 
 		if g != id:
 			spots[g] = (where.bodies[g] as GolfBody).at()
 		if rules.owes_shot(state, g):
-			spots[g + "_ball"] = GolfRules.ball_at(state, g)
+			spots[g + "_ball"] = where.ball_of.call(g) if where.ball_of else GolfRules.ball_at(state, g)
+	for t: Dictionary in state.data["things"]:
+		var c: GolfCreature = where.creature_of.call(t["name"])
+		if c:
+			spots[t["name"]] = c.at
 	var out := {"you": _point(me)}
 	for k: String in spots:
 		var way: Vector2 = spots[k] - me
 		out[k] = _point(spots[k]).merged({"away_m": snappedf(way.length(), 0.1), "bearing_deg": roundi(rad_to_deg(wrapf(way.angle() - heading, -PI, PI)))})
+	return out
+
+
+## What the World wrote for this hole, as far as golfers are told or can see.
+static func _creatures(rules: GolfRules, id: String, state: WaiWorldState) -> Array:
+	var out: Array = []
+	for t: Dictionary in state.data["things"]:
+		if t.has("broken"):
+			continue
+		var o := {"name": t["name"], "looks_like": {"parts": "something odd", "none": "nothing you can see"}.get(t["look"], t["look"]), "said_about_it": t["tells_players"]}
+		var c: GolfCreature = (rules.bodies as GolfPlaces).creature_of.call(t["name"]) if rules.bodies else null
+		if c:
+			o.merge({"size_m": snappedf(c.size * 2.0, 0.1), "above_ground_m": snappedf(c.height, 0.1), "moves_at_mps": snappedf(c.speed_now, 0.1), "away_m": snappedf(c.at.distance_to((rules.bodies as GolfPlaces).bodies[id].at()), 0.1)})
+			if c.holding != "":
+				o["carries_the_ball_of"] = c.holding
+		out.append(o)
 	return out
 
 
@@ -90,6 +154,15 @@ static func _shot_facts(rules: GolfRules, id: String, state: WaiWorldState, grou
 			continue
 		var o := {"what": f.get("surface", f.get("object", "hill")), "forward_m": snappedf(d.x, 0.1), "right_m": snappedf(d.y, 0.1)}
 		o.merge(_point(p))
+		if GolfCourse.SURFACE_NOTES.has(o["what"]):
+			o["effect"] = GolfCourse.SURFACE_NOTES[o["what"]]
+		if OBJECT_NOTES.has(o["what"]):
+			o["effect"] = OBJECT_NOTES[o["what"]]
+		if f.has("toward_deg") and o["what"] != "windmill":
+			o["pushes_toward_deg"] = roundi(wrapf(float(f["toward_deg"]) - rad_to_deg(line), -180.0, 180.0))
+		if f.has("exit_along"):
+			var e := (Vector2(f["exit_along"], f["exit_right"]) - at).rotated(-line)
+			o.merge({"other_end_forward_m": snappedf(e.x, 0.1), "other_end_right_m": snappedf(e.y, 0.1)})
 		for k: String in ["radius", "size", "height"]:
 			if f.has(k):
 				o[k + "_m"] = f[k]
@@ -97,13 +170,16 @@ static func _shot_facts(rules: GolfRules, id: String, state: WaiWorldState, grou
 	ahead.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["forward_m"] < b["forward_m"])
 	var wind := Vector2(s["wind"][0], s["wind"][1]).rotated(-line)
 	var lie := ground.surface(at.x, at.y)
+	var lies := {}
+	for c in GolfPhysics.CLUB_NAMES:
+		lies[c] = GolfPhysics.lie_power(c, lie)
 	var turn := rules.turn(state)
 	var facts := {
 		"now": "It is your turn to play." if turn == id else "You have a shot to play, after %s." % (turn if turn != "" else "the ball in the air stops"),
 		"par": ground.hole["par"], "strokes_so_far_on_this_hole": s["balls"][id]["strokes"], "if_this_shot_goes_in_you_score": _score_name(int(s["balls"][id]["strokes"]) + 1 - int(ground.hole["par"])) + _standing_after(rules, id, state), "to_cup_m": snappedf(to_cup.length(), 0.1),
-		"lie": lie, "lie_allows_power": GolfCourse.SURFACE[lie]["power"],
+		"lie": lie, "share_of_full_shot_from_this_lie": lies,
 		"wind_mps": {"helping": snappedf(wind.x, 0.1), "to_the_right": snappedf(wind.y, 0.1)},
-		"full_power_distance_m": rules.chart(state),
+		"full_power_distance_m": rules.chart(state), "full_power_shaped_m": rules.shaping(state),
 		"on_the_way": ahead,
 		"ground_to_cup": _profile(ground, at),
 		"slope_percent": {"at_ball": _slope(ground, at, line), "halfway": _slope(ground, at.lerp(ground.cup, 0.5), line), "at_cup": _slope(ground, ground.cup, line)},
@@ -192,8 +268,11 @@ static func _golfer_brief(rules: GolfRules, id: String) -> String:
 
 You are "%s", a golfer on foot, playing %d holes on one course. The fewest strokes in total wins. Whoever is further from the cup plays first. You walk together with %s, who can hear you, see all you do and talk to you.
 
-You are asked what to do when something happens, when what you started is finished, and after check_back_in_s if you set it. Your body is yours: walk anywhere, look around, jump, swing a club in any direction, at any time. Behaviours (go_to, look, jump, swing, play_shot, do_steps) run in your body; starting one replaces the one that runs. The rest (talk, gesture, concede, keep_quiet) happens at once and leaves the body alone.
-- Only a swing at your own ball, standing by it on your turn, is a stroke. Any other swing touches nothing.
+You are asked what to do when something happens, when what you started is finished, and after check_back_in_s if you set it. Your body is yours: walk anywhere, look around, jump, swing a club in any direction, at any time. Behaviours (go_to, look, jump, swing, play_shot, kick, do_steps) run in your body; starting one replaces the one that runs. The rest (talk, gesture, concede, keep_quiet) happens at once and leaves the body alone.
+- Only a swing at your own ball, standing by it on your turn, is a stroke. Any other swing moves no ball, but it hurts a creature that stands within reach.
+- Balls are solid. A flying ball that meets a golfer glances off, and a fast one knocks them flat. A rolling ball that meets another ball moves it. So mind who stands in your line, and do not stand in theirs, unless you mean to.
+- Feet move balls: kick, or running into a resting ball by jumping about, sends it off, and it is played from there. Each kick costs the kicker %d stroke. It can be worth it, for your own ball or for theirs.
+- The World may send creatures and machines (written_by_the_world). They can knock you over, swallow you, carry balls off, or worse. When you are down you cannot act, and what you had started is lost. Then you are left alone for %d s. You can run, jump, talk to them, hit them with a club (swing with target set to their name) or with a ball, or play on quickly. They are in `places` by name.
 - To play, use play_shot, or do it step by step: go_to %s_ball, look at the cup, then swing with target "cup". On your turn others wait for you, so do not dawdle.
 - Between shots do what you feel like, or simply keep_quiet. You need not fill the time.
 - x and z are metres on the map. Entities in `places` can be named as target.
@@ -201,18 +280,23 @@ You are asked what to do when something happens, when what you started is finish
 Company matters as much as score:
 - When the other golfer speaks to you, gestures or fools about, answer in words or in deeds: short, in character, about what they said or did. If it is your turn, answer in `say` along with your shot.
 - Otherwise speak rarely. Silence during a round of golf is natural. Never comment on every shot. 15 words at most.
-- You are "%s"; everything marked so is what you did or said yourself. Never address or praise yourself by name. The other golfer is a person. Say "you" to them, not their id. The third party, "%s", is the course itself.
+- You are "%s"; everything marked so is what you did or said yourself. Never address or praise yourself by name. The other golfer is %s. Say "you" to them, not their id. The third party, "%s", is the course itself.
 - You can concede a putt that cannot matter or is very short, and they can do the same for you.
 
 How to choose a stroke:
 - Aim: play_shot counts aim_deg from the line to the cup, swing from its target; positive is right. Something `forward_m` ahead and `right_m` to the side sits at angle atan(right/forward).
-- full_power_distance_m gives carry (in the air) and total (with roll) on flat fairway in still air. Distance is about proportional to power: total 100 at power 1 means 50 at power 0.5. Multiply by lie_allows_power for a poor lie. Wind helps or hurts, mostly the longer clubs.
+- full_power_distance_m gives carry (in the air) and total (with roll) on flat fairway in still air. Distance is about proportional to power: total 100 at power 1 means 50 at power 0.5. Multiply by share_of_full_shot_from_this_lie for a poor lie; it differs by club. Wind helps or hurts, mostly the longer clubs.
+- Clubs: %s.
+- spin and curve shape a stroke; both default to 0. full_power_shaped_m gives [carry, total] with full backspin (spin 1) and full topspin (spin -1), and curve_m, how far to the right a full shot with curve 1 ends; less curve bends less, and a short shot bends much less. Backspin stops a chip on the green; topspin runs under wind and fans; curve goes round trees, windmills and whoever stands in the way: aim off to one side and bend it back.
+- on_the_way lists what lies between you and the cup, with its effect. pushes_toward_deg counts from the line to the cup, positive to the right. Use them: a ramp, a boost belt or a portal can save a stroke.
 - ground_to_cup lists [forward_m, height_m] from your ball. Add about 1 m of distance for each metre the target lies higher, and take off as much when it is lower.
 - A ball that stops on a slope steeper than about 40%% in rough, 20%% on fairway or 7%% on a green rolls back down. A shot whose came_back_m is above 0 did that or bounced back: do not repeat it, land past the slope or play around it.
 - The putter rolls. It is for greens and fairways; from rough or sand it stops after about half the distance or less, so chip with a wedge there. On a green its total is exact on flat ground; add about 13%% of extra distance for each 1%% of uphill slope, and take off as much for downhill. For each 1%% that the ground rises to the right, aim about 3 degrees further right, and to the left likewise. From more than 5 m, aim to finish just past the cup. A ball faster than %d m/s jumps over the cup.
-- Water or leaving the course costs a penalty and you play again from the same spot. %d strokes is the most a hole can cost.""" % [
+- Water, lava or leaving the course costs a penalty and you play again from the same spot. %d strokes is the most a hole can cost.""" % [
 		rules.personas.get(id, "You are a golfer."), id, int(rules.config["holes"]),
-		" and ".join(Array(rules.golfers).filter(func(g: String) -> bool: return g != id)), id, id, rules.world_id, int(GolfPhysics.CAPTURE_SPEED), int(rules.config["max_strokes"])]
+		" and ".join(Array(rules.golfers).filter(func(g: String) -> bool: return g != id)), GolfRules.KICK_COST, int(GolfBody.SAFE_S), id, id,
+		"another AI player" if Array(rules.golfers).all(func(g: String) -> bool: return g in rules.ai_golfers) else "a person", rules.world_id,
+		"; ".join(Array(GolfPhysics.CLUB_NAMES).map(func(c: String) -> String: return "%s: %s" % [c, GolfPhysics.CLUB_NOTES[c]])), int(GolfFlight.CAPTURE_SPEED), int(rules.config["max_strokes"])]
 
 
 ## The World thinks about the next hole in that hole's own frame.
@@ -221,7 +305,14 @@ static func world(rules: GolfRules, state: WaiWorldState) -> Dictionary:
 	var facts := {"score": {}, "holes_left": int(s["holes"]) - int(s["hole"]) - 1, "holes_you_left_alone_in_a_row": s["quiet_holes"], "scorecard_so_far": s["card"]}
 	for g: String in s["golfers"]:
 		facts["score"][g] = GolfRules.total(state, g)
+	if not s["things"].is_empty():
+		facts["your_programs"] = s["things"].map(func(t: Dictionary) -> Dictionary:
+			var o := {"name": t["name"], "holes_left": t["holes_left"], "source": t["source"]}
+			if t.has("broken"):
+				o["stopped_by_this_error"] = t["broken"]
+			return o)
 	if rules.may_change(state):
+		facts["changes_left_now"] = int(rules.config["changes_per_break"]) - int(s["break_changes"])
 		var ground := rules.course(state)
 		var length := ground.tee.distance_to(ground.green_centre())
 		var near: Array = []
@@ -233,6 +324,8 @@ static func world(rules: GolfRules, state: WaiWorldState) -> Dictionary:
 			for k: String in ["radius", "size", "height"]:
 				if f.has(k):
 					o[k] = f[k]
+			if f.has("toward_deg"):
+				o["toward_deg"] = roundi(wrapf(float(f["toward_deg"]) - rad_to_deg(ground.axis), -180.0, 180.0))
 			near.append(o)
 		var wind := Vector2(s["wind"][0], s["wind"][1])
 		facts["next_hole"] = {
@@ -249,15 +342,17 @@ static func _pair(p: Vector2) -> Array:
 
 
 static func _world_brief(rules: GolfRules, state: WaiWorldState) -> String:
+	var mood: String = rules.config.get("world_restraint", "high")
 	var text := """%s
 
-Golfers %s walk %d holes on you; the fewest strokes in total wins. You are asked only between holes. Whatever you do applies to all golfers alike. Land you change stays; wind, physics, rules and laws last for the next hole and then go back to normal.
+Golfers %s walk %d holes on you; the fewest strokes in total wins. You are asked only between holes. Land you change stays; wind, physics, rules and laws last for the next hole and then go back to normal. Programs last as many holes as you say.
 
 %s
-- Act when it answers something: what the golfers just did, what they said, or a match that has gone one-sided. At most one idea, and small enough to explain in a sentence.
-- A hole must stay fun and playable. Do not help or punish one golfer.
+%s
 - Speak only if you changed something or were spoken to, in one plain sentence of 15 words at most. Say only what is true, and how big it is. When you leave things alone, leave `say` out.""" % [
-		rules.personas.get(rules.world_id, "You are the World."), " and ".join(rules.golfers), int(rules.config["holes"]), RESTRAINT[rules.config.get("world_restraint", "high")]]
+		rules.personas.get(rules.world_id, "You are the World."), " and ".join(rules.golfers), int(rules.config["holes"]), RESTRAINT[mood], """- Go for one strong idea carried through land, code and words together rather than three small ones. It should change what the golfers do, not only how it looks.
+- A hole must stay possible to finish. Give your creations a weakness and hint at it.""" if mood == "wild" else """- Act when it answers something: what the golfers just did, what they said, or a match that has gone one-sided. At most one idea, and small enough to explain in a sentence.
+- A hole must stay fun and playable. Do not help or punish one golfer."""]
 	if not rules.may_change(state):
 		return text + "\n\nThe match is about to start. The first hole is always played as it is. Say one short sentence of welcome, or nothing."
 	text += "\n\nPositions are metres in the next hole's own frame: `along` runs from the tee (0) towards the cup, `right` is to the right of that line."
@@ -267,14 +362,27 @@ Golfers %s walk %d holes on you; the fewest strokes in total wins. You are asked
 			triggers.append("  %s: %s" % [t, GolfRuleCode.TRIGGERS[t]])
 		text += """
 
-A law is a rule you write as code: a trigger, an optional `when` condition and `set`, which maps outputs to expressions. Use one rarely.
+write_law: a rule of flight, for every ball alike: a trigger, an optional `when` condition and `set`, which maps outputs to expressions.
 Triggers:
 %s
 Readable: %s. surface is one of %s.
 Settable on launch, tick and bounce: %s. Settable on rest: %s (along and right move the ball; penalty adds strokes, from -1 to 2).
-Functions: %s. Operators: + - * / %% < > == != and or not, and `a if condition else b`.
+Functions: the maths listed under write_code. Operators: + - * / %% < > == != and or not, and `a if condition else b`.
 Example:
   {"op": "write_law", "name": "Trampoline sand", "tells_players": "Sand throws the ball back up.", "trigger": "bounce", "when": "surface == 'sand'", "set": {"v_up": "12"}}
-tells_players must match the code exactly. bounce fires on every bounce (use bounces == 1 for the first), a distance condition holds on any surface unless you also test surface, and a rest law that puts the ball within cup_radius of the cup holes it. Anything refused is announced to the golfers. A law that fails while it runs is struck out.""" % ["\n".join(triggers), GolfRuleCode.INPUT_HELP, ", ".join(GolfCourse.SURFACES),
-			", ".join(GolfRuleCode.FLIGHT_OUTPUTS), ", ".join(GolfRuleCode.REST_OUTPUTS), ", ".join(GolfRuleCode.FUNCTIONS)]
+tells_players must match the code exactly. bounce fires on every bounce (use bounces == 1 for the first), a distance condition holds on any surface unless you also test surface, and a rest law that puts the ball within cup_radius of the cup holes it. A law that fails while it runs is struck out.
+
+write_code: a program that runs while the hole is played. It looks like GDScript: top-level var, func, if/elif/else, for, while, break, continue, return, lists, Vector2(along, right) with .x and .y, # comments. No classes, no dictionaries, no methods with a dot, no %% formatting: join text with str(a) + "b". Each call may take %d steps, a list %d items. Top-level variables are its memory during the hole. Functions of yours that are called:
+%s
+Functions you can call:
+%s
+Also: %s.
+"Near" means within 3 m plus 2.5 times its size; a thing with look none is near everything. Whoever is knocked down or swallowed is then left alone for %d s, so go for the other one, for a ball, or wait. Golfers can hit it with a club or a ball: let that matter.
+Looks: dragon, ufo, ghost, robot, duck are ready made; with parts you build your own from box, ball, cylinder and cone (forward is where it faces). size is about half its length in metres: 1 is a large dog, 3 a proper dragon. along and right are where it starts.
+Example, a program that works:
+%s
+If code is refused you get the reason and may send that one change again, mended. What you got through already stays.""" % ["\n".join(triggers), GolfRuleCode.INPUT_HELP, ", ".join(GolfCourse.SURFACES),
+			", ".join(GolfRuleCode.FLIGHT_OUTPUTS), ", ".join(GolfRuleCode.REST_OUTPUTS),
+			WaiSandboxCode.MAX_STEPS, WaiSandboxCode.MAX_LIST, GolfCreature.HOOK_HELP, "\n".join(GolfCreature.OFFERS.values().map(func(o: Array) -> String: return "  " + o[2])),
+			", ".join(WaiSandboxCode.BUILTINS.keys()), int(GolfBody.SAFE_S), EXAMPLE.strip_edges()]
 	return text

@@ -36,6 +36,10 @@ var sim_time: float = 0.0
 ## While an actor's mind is unreachable: false = fall back at once,
 ## true = hold its decision open until it is back (lockstep timeout still applies).
 var pause_when_unreachable: bool = false
+## Real time in lockstep, for filming: wait for open decisions right here, without
+## letting the engine draw frames in which nothing moves. Called again and again
+## meanwhile; it must keep the connection to the minds going.
+var wait_in_place := Callable()
 var _rng := RandomNumberGenerator.new()
 var _decision_counter := 0
 var _running := false
@@ -144,6 +148,9 @@ func _run_realtime() -> String:
 	while not ruleset.is_over(state):
 		await get_tree().physics_frame
 		_service_decisions()
+		while time_mode == TimeMode.LOCKSTEP and wait_in_place.is_valid() and not _open.is_empty():
+			wait_in_place.call()
+			_service_decisions()
 		if time_mode == TimeMode.LOCKSTEP and not _open.is_empty():
 			continue  # the world holds still while minds think
 		tick += 1

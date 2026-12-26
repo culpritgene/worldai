@@ -3,17 +3,25 @@ extends Node3D
 ## Sounds of the course (made by tools/make_golf_sounds.py) and spoken lines.
 
 const DIR := "res://games/golf/assets/sounds/%s.wav"
-const LANDING := {"sand": "land_sand", "water": "splash", "ice": "land_hard", "rubber": "land_rubber", "object": "knock"}
+const LANDING := {"sand": "land_sand", "water": "splash", "ice": "land_hard", "rubber": "land_rubber", "object": "knock",
+	"mud": "splash", "lava": "fire", "gravel": "land_hard", "golfer": "thud", "creature": "boing", "ball": "land_hard", "ramp": "knock", "portal": "whoosh"}
 ## Voices to prefer on a Mac, best first, and how to use them: [names, pitch, rate].
 const VOICES := {
 	"golfer": [["Samantha", "Karen", "Moira", "Tessa"], 1.08, 1.05],
-	"world": [["Daniel", "Ralph", "Fred", "Rishi"], 0.7, 0.85],
+	"golfer_2": [["Daniel", "Rishi", "Albert", "Fred"], 1.0, 1.05],
+	"creature": [["Zarvox", "Bad News", "Ralph", "Fred"], 0.8, 0.95],
+	"world": [["Ralph", "Fred", "Daniel", "Rishi"], 0.7, 0.85],
 }
 
 const FOOTSTEP_DB := -24.0  # felt more than heard
 
 var voices_on := true
 var muted := false
+## Speak through the game's own mixer instead of the system's voice, so that a
+## film has the words and the room stays silent. macOS only.
+var to_files := false
+var _spoken := 0
+var _known_voices := ""
 var _wind := AudioStreamPlayer.new()
 var _birds := AudioStreamPlayer.new()
 var _loaded: Dictionary = {}
@@ -72,13 +80,52 @@ func footstep(at: Vector3) -> void:
 	play("step_%d" % randi_range(1, 3), at, FOOTSTEP_DB, randf_range(0.9, 1.1))
 
 
-## Speak a line with the computer's own voice, if it has one.
-func speak(who: String, text: String) -> void:
+## Speak a line with the computer's own voice, if it has one. Returns how long it
+## takes where that is known, else 0.
+func speak(who: String, text: String) -> float:
+	if to_files:
+		return _speak_to_file(who, text)
 	if muted or not voices_on or not DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH) or DisplayServer.get_name() == "headless":
-		return
+		return 0.0
 	var id := _voice(VOICES[who][0])
 	if id != "":
 		DisplayServer.tts_speak(text, id, 70, VOICES[who][1], VOICES[who][2])
+	return 0.0
+
+
+## `say` writes the line to a sound file, which is then played like any other sound.
+func _speak_to_file(who: String, text: String) -> float:
+	if not voices_on or OS.get_name() != "macOS":
+		return 0.0
+	if _known_voices == "":
+		var out: Array = []
+		OS.execute("/usr/bin/say", ["-v", "?"], out)
+		_known_voices = "\n" + str(out[0] if not out.is_empty() else "") + " "
+	var args: PackedStringArray = []
+	for n: String in VOICES[who][0]:
+		if "\n%s " % n in _known_voices:
+			args = ["-v", n]
+			break
+	_spoken += 1
+	var words := ProjectSettings.globalize_path("user://line.txt")
+	var sound := ProjectSettings.globalize_path("user://line_%d.wav" % (_spoken % 4))
+	var f := FileAccess.open(words, FileAccess.WRITE)
+	f.store_string(text)
+	f.close()
+	args.append_array(["-r", str(int(185 * float(VOICES[who][2]))), "-o", sound, "--file-format=WAVE", "--data-format=LEI16@22050", "-f", words])
+	if OS.execute("/usr/bin/say", args) != 0:
+		return 0.0
+	var stream := AudioStreamWAV.load_from_file(sound)
+	if stream == null:
+		return 0.0
+	var p := AudioStreamPlayer.new()
+	p.stream = stream
+	p.pitch_scale = lerpf(1.0, float(VOICES[who][1]), 0.5)
+	p.volume_db = 2.0
+	p.finished.connect(p.queue_free)
+	add_child(p)
+	p.play()
+	return stream.get_length() / p.pitch_scale + 0.4
 
 
 func hush() -> void:

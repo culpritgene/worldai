@@ -129,6 +129,12 @@ def main():
     save("wind", wind, 0.5, loop=True)
     birds = [(bird(), rnd.uniform(0.15, 1.0), rnd.uniform(0.9, 18.0)) for _ in range(13)]
     save("birds", mix((silence(20.0), 0, 0), *birds), 0.4, loop=True)
+    # For what the World lets loose.
+    growl = [(tone(1.5, lambda t, f=f: f * (1.25 - 0.45 * t) * (1 + 0.06 * math.sin(t * 160)), 1.4), v, 0) for f, v in ((62, 1.0), (93, 0.8), (124, 0.7), (187, 0.4), (251, 0.25))]
+    save("roar", shape(mix(*growl, (noise(1.5, 0.01, 0.12), 2.2, 0)), swell(1.5)), 0.9)
+    save("fire", shape(mix((noise(1.3, 0.01, 0.10), 1.6, 0), (noise(1.3, 0.1, 0.6), 0.25, 0)), lambda t: min(1.0, t * 9) * math.exp(-max(0.0, t - 0.6) * 4)), 0.85)
+    save("boing", tone(0.7, lambda t: 210 + 150 * math.exp(-t * 5) * math.cos(t * 42), 5), 0.7)
+    save("thud", mix((tone(0.3, lambda t: 92 - 120 * t, 14), 1.0, 0), (shape(noise(0.2, 0.01, 0.12), fade(22)), 1.0, 0)), 0.8)
 
 
 if __name__ == "__main__":

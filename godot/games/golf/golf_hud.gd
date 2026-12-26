@@ -27,6 +27,8 @@ var picture := TextureRect.new()
 var meter := Control.new()
 var _quit := Button.new()
 var _subtitle := _label(20)
+var _thought := _label(15)
+var _thoughts: Dictionary = {}  # who -> {"text", "left"}
 var _card := _label(19)
 var _boxes: Dictionary = {}
 var _lines: Array[Dictionary] = []
@@ -47,6 +49,7 @@ func _ready() -> void:
 	sky.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	twists.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_box("status", status, Control.PRESET_BOTTOM_LEFT)
+	_box("thought", _wrap(_thought, 330), Control.PRESET_BOTTOM_LEFT)
 	_box("journal", _wrap(journal, 380), Control.PRESET_CENTER_LEFT)
 	picture.custom_minimum_size = Vector2(400, 225)
 	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -73,7 +76,7 @@ func _ready() -> void:
 	_box("leave", _leave_question(), Control.PRESET_CENTER)
 	for l: Label in [_subtitle, note, club, hint, _card]:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	for b: String in ["journal", "subtitle", "swing", "note", "card", "chat", "status", "picture", "leave"]:
+	for b: String in ["journal", "subtitle", "swing", "note", "card", "chat", "status", "picture", "leave", "thought"]:
 		_boxes[b].visible = false
 
 
@@ -90,6 +93,11 @@ func _process(delta: float) -> void:
 			_boxes["subtitle"].visible = true
 			_line_left = read_s(l["text"])
 			line_shown.emit(l["who"], l["text"])
+	for who: String in _thoughts.keys():
+		_thoughts[who]["left"] -= delta
+		if _thoughts[who]["left"] <= 0.0:
+			_thoughts.erase(who)
+			_write_thoughts()
 	_note_left -= delta
 	_boxes["note"].visible = _note_left > 0.0
 	if _card_left > 0.0:
@@ -108,6 +116,29 @@ static func read_s(text: String) -> float:
 func subtitle(who: String, text: String, colour: Color = INK) -> void:
 	_lines.append({"who": who, "text": text, "colour": colour})
 	remember("%s: “%s”" % [who, text])
+
+
+## What an AI golfer noted for itself, shown to spectators.
+func show_thought(who: String, text: String) -> void:
+	_thoughts[who] = {"text": text, "left": clampf(read_s(text) + 1.5, 5.0, 14.0)}
+	_write_thoughts()
+
+
+func _write_thoughts() -> void:
+	_thought.text = "\n\n".join(_thoughts.keys().map(func(who: String) -> String: return "%s thinks: %s" % [who, _thoughts[who]["text"]]))
+	_boxes["thought"].visible = not _thoughts.is_empty()
+	var box: Control = _boxes["thought"]
+	box.reset_size()
+	box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 14)
+
+
+func lines_waiting() -> int:
+	return _lines.size()
+
+
+## Keep the spoken line at least as long as its voice needs.
+func hold_line(seconds: float) -> void:
+	_line_left = maxf(_line_left, seconds)
 
 
 ## One short remark about what just happened; replaces the last one.

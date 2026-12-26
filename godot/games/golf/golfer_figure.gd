@@ -16,6 +16,8 @@ var _player: AnimationPlayer
 var _skeleton: Skeleton3D
 var _pose: GolferPose
 var _tag := Label3D.new()
+var _model: Node3D
+var _lying := 0.0
 
 
 ## look: colours for shirt and cap, and optionally Hair and Skin to replace the model's own.
@@ -29,7 +31,8 @@ static func make(p_body: GolfBody, look: Dictionary) -> GolferFigure:
 func _dress(look: Dictionary) -> void:
 	var shirt: Color = look["shirt"]
 	var cap: Color = look["cap"]
-	var model := MODEL.instantiate()
+	var model: Node3D = MODEL.instantiate()
+	_model = model
 	add_child(model)
 	_player = model.find_children("*", "AnimationPlayer")[0]
 	_skeleton = model.find_children("*", "Skeleton3D")[0]
@@ -100,6 +103,12 @@ func _process(delta: float) -> void:
 	else:
 		position = position.lerp(body.position, 1.0 - exp(-14.0 * delta))
 	rotation.y = lerp_angle(rotation.y, body.rotation.y, 1.0 - exp(-14.0 * delta))
+	visible = body.swallowed == null
+	# Felled: flat on the back, up again in the last moments.
+	_lying = move_toward(_lying, 1.0 if body.down_left > 0.6 and body.swallowed == null else 0.0, delta * (4.0 if body.down_left > 0.6 else 1.8))
+	var flat := smoothstep(0.0, 1.0, _lying)
+	_model.rotation.x = -PI / 2.0 * flat
+	_model.position = Vector3(0, 0.16 * flat, 0.8 * flat)
 	var speed := body.speed_now if not body.addressing else (2.0 if gap > 0.25 else 0.0)
 	step += speed * delta / (0.78 if speed < 3.0 else 1.25)
 	var want := "Idle"
@@ -124,7 +133,7 @@ class GolferPose:
 	extends SkeletonModifier3D
 
 	const REACH := 0.60           # shoulders to hands along the swing plane
-	const CLUB_LENGTH := {"driver": 1.12, "iron5": 0.98, "iron8": 0.94, "wedge": 0.9, "putter": 0.88}
+	const CLUB_LENGTH := {"driver": 1.12, "wood3": 1.06, "sand_wedge": 0.88, "iron5": 0.98, "iron8": 0.94, "wedge": 0.9, "putter": 0.88}
 
 	var figure: GolferFigure
 	var _golf := 0.0              # 0 = as animated, 1 = golf pose
@@ -158,7 +167,7 @@ class GolferPose:
 		_t += delta
 		_golf = move_toward(_golf, 1.0 if b.addressing else 0.0, delta * 3.5)
 		_swing = lerpf(_swing, b.swing, 1.0 - exp(-45.0 * delta))
-		var acting := b.gesture in ["cheer", "laugh", "shrug", "bow", "high_five"] and not b.addressing
+		var acting := b.gesture in ["cheer", "laugh", "shrug", "bow", "high_five", "kick"] and not b.addressing
 		if acting:
 			_last_act = b.gesture
 		_act = move_toward(_act, 1.0 if acting else 0.0, delta * 5.0)
@@ -232,7 +241,7 @@ class GolferPose:
 		_shaft.position.y = -length * 0.5
 		_shaft.scale.y = length
 		_head.position.y = -length
-		var wood: bool = figure.body.club == "driver"
+		var wood: bool = figure.body.club in ["driver", "wood3"]
 		(_head.mesh as BoxMesh).size = Vector3(0.06, 0.05, 0.11) if wood else Vector3(0.025, 0.05, 0.10)
 
 	func _arm(side: String, target: Vector3, w: float) -> void:
@@ -279,6 +288,10 @@ class GolferPose:
 			"cheer":
 				_arm("L", Vector3(0.38, 1.95 + 0.07 * beat, 0.12), w)
 				_arm("R", Vector3(-0.38, 1.95 + 0.07 * beat, 0.12), w)
+			"kick":
+				var k := clampf(1.0 - figure.body.gesture_left / 0.9, 0.0, 1.0)
+				_leg("R", Vector3(-0.08, 0.12 + 0.35 * maxf(0.0, k - 0.5), lerpf(-0.45, 0.75, smoothstep(0.25, 0.6, k))), w)
+				_leg("L", Vector3(0.10, 0.08, 0.0), w)
 			"high_five":
 				_arm("R", Vector3(-0.22, 1.72, 0.48), w)
 			"shrug":

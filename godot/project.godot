@@ -23,3 +23,7 @@ enabled=PackedStringArray("res://addons/worldai/plugin.cfg")
 [debug]
 
 gdscript/warnings/untyped_declaration=1
+
+[editor]
+
+movie_writer/video_quality=0.85

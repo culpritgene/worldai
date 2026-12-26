@@ -34,7 +34,12 @@ static func build(parent: Node, p_config: Dictionary, mind_url: String = "", tok
 	m.rules.bodies = m.places
 	m.rules.has_plan = m._has_plan
 	m.rules.may_act_alone = func(id: String) -> bool: return m.director.initiative(id) > 0
-	m.places.ball_of = func(id: String) -> Vector2: return GolfRules.ball_at(m.runner.state, id)
+	m.places.ball_of = func(id: String) -> Vector2: return m.director.ball_position(id)
+	m.places.creature_of = func(id: String) -> GolfCreature:
+		for c in m.director.creatures:
+			if c.name.to_lower() == id.to_lower() and c.is_there():
+				return c
+		return null
 	parent.add_child(m.runner)
 	if mind_url != "":
 		m.client = WaiMindClient.new()
@@ -68,12 +73,8 @@ func _add(a: Dictionary, role: WaiRole, own: Dictionary) -> void:
 		places.bodies[id] = body
 		actor.behaviors = WaiBehaviorHost.make(id, body, places)
 		actor.behaviors.progress_interval_s = 0.0
-		var walk := func() -> WaiBehavior:
-			var w := WaiGoTo3D.new()
-			w.timeout_s = 120.0  # it is a large course
-			return w
-		for b: Callable in [func() -> WaiBehavior: return GolfPlayShot.make(rules, runner.state), walk,
-				func() -> WaiBehavior: return WaiLook3D.new(), func() -> WaiBehavior: return WaiJump3D.new(), func() -> WaiBehavior: return GolfSwing.make(rules, runner.state)]:
+		for b: Callable in [func() -> WaiBehavior: return GolfPlayShot.make(rules, runner.state), func() -> WaiBehavior: return GolfWalk.new(),
+				func() -> WaiBehavior: return WaiLook3D.new(), func() -> WaiBehavior: return WaiJump3D.new(), func() -> WaiBehavior: return GolfSwing.make(rules, runner.state), func() -> WaiBehavior: return GolfKick.make(rules, runner.state)]:
 			actor.behaviors.register(b)
 		var steps := actor.behaviors.specs().duplicate()
 		actor.behaviors.register(func() -> WaiBehavior: return WaiSequence.make(steps))

@@ -55,27 +55,27 @@ static func choose_swing(rules: GolfRules, id: String, state: WaiWorldState) -> 
 	var at := GolfRules.ball_at(state, id)
 	var d := at.distance_to(ground.cup)
 	var lie := ground.surface(at.x, at.y)
-	var give: float = GolfCourse.SURFACE[lie]["power"]
+	var give := func(club: String) -> float: return GolfPhysics.lie_power(club, lie)
 	var tries: Array[Dictionary] = []
-	if lie == "green" or (d < 14.0 and lie != "sand"):
-		var full: float = chart["putter"]["total"] * give
+	if lie == "green" or (d < 14.0 and lie in ["fairway", "ice", "rubber", "boost", "tee", "rough"]):
+		var full: float = chart["putter"]["total"] * give.call("putter")
 		for reach: float in [0.9, 1.02, 1.12, 1.25, 1.45]:
 			for aim: float in [0.0, -4.0, 4.0]:
 				tries.append({"club": "putter", "aim_deg": aim, "power": clampf(d * reach / full, 0.01, 1.0)})
 	else:
 		var club := "driver"
 		for c in GolfPhysics.CLUB_NAMES:  # longest to shortest
-			if c != "putter" and chart[c]["total"] * give >= d:
+			if c != "putter" and chart[c]["total"] * give.call(c) >= d:
 				club = c
 		for reach: float in [0.85, 0.95, 1.03]:
 			for aim: float in [0.0, -7.0, 7.0, 14.0, -14.0]:
-				tries.append({"club": club, "aim_deg": aim, "power": clampf(d * reach / (chart[club]["total"] * give), 0.03, 1.0)})
+				tries.append({"club": club, "aim_deg": aim, "power": clampf(d * reach / (chart[club]["total"] * give.call(club)), 0.03, 1.0)})
 	var best := tries[0]
 	var best_cost := INF
 	for t in tries:
 		var r := GolfPhysics.fly(ground, at, t, env)
 		var cost: float = Vector2(r["end"][0], r["end"][1]).distance_to(ground.cup) + absf(t["aim_deg"]) * 0.02
-		cost += {"holed": -50.0, "rest": 0.0, "water": 400.0, "out": 400.0}[r["outcome"]]
+		cost += {"holed": -50.0, "rest": 0.0, "water": 400.0, "lava": 400.0, "out": 400.0}[r["outcome"]]
 		cost += 15.0 if r["surface"] == "sand" else 0.0
 		if cost < best_cost:
 			best_cost = cost

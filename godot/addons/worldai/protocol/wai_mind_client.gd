@@ -88,6 +88,11 @@ func _send(msg: Dictionary) -> void:
 
 
 func _process(_delta: float) -> void:
+	poll()
+
+
+## Exchange messages now. Only needed by someone who keeps the engine waiting.
+func poll() -> void:
 	_ws.poll()
 	var st := _ws.get_ready_state()
 	if st == WebSocketPeer.STATE_OPEN:

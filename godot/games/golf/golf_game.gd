@@ -440,7 +440,7 @@ func _remark(g: String, p: Dictionary) -> void:
 	var b: Dictionary = _s()["balls"][g]
 	var end := "%s left." % _metres(p["to_cup"])
 	match p["outcome"]:
-		"holed": end = "In the cup, %d strokes." % b["strokes"]
+		"holed": end = "In the cup, %d stroke%s." % [b["strokes"], "" if b["strokes"] == 1 else "s"]
 		"lava": end = "Burnt in the lava. %s again from the same spot." % ("Play" if me else "Plays")
 		"water": end = "In the water. %s again from the same spot." % ("Play" if me else "Plays")
 		"out": end = "Off the course. %s again from the same spot." % ("Play" if me else "Plays")

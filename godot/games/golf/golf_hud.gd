@@ -8,6 +8,7 @@ const PANEL := Color(0.04, 0.07, 0.06, 0.62)
 const READ_CPS := 13.0      # characters per second a relaxed reader takes in
 const READ_MIN_S := 3.5
 const NOTE_S := 4.5
+const MAX_WAITING := 3     # spoken lines
 
 signal said(text: String)
 signal leave_chosen(leave: bool)
@@ -49,7 +50,7 @@ func _ready() -> void:
 	sky.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	twists.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_box("status", status, Control.PRESET_BOTTOM_LEFT)
-	_box("thought", _wrap(_thought, 330), Control.PRESET_BOTTOM_LEFT)
+	_box("thought", _wrap(_thought, 300), Control.PRESET_CENTER_LEFT)
 	_box("journal", _wrap(journal, 380), Control.PRESET_CENTER_LEFT)
 	picture.custom_minimum_size = Vector2(400, 225)
 	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -115,6 +116,8 @@ static func read_s(text: String) -> float:
 ## Queue a spoken line.
 func subtitle(who: String, text: String, colour: Color = INK) -> void:
 	_lines.append({"who": who, "text": text, "colour": colour})
+	if _lines.size() > MAX_WAITING:  # better a line lost than all of them late
+		_lines.pop_front()
 	remember("%s: “%s”" % [who, text])
 
 
@@ -129,7 +132,7 @@ func _write_thoughts() -> void:
 	_boxes["thought"].visible = not _thoughts.is_empty()
 	var box: Control = _boxes["thought"]
 	box.reset_size()
-	box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 14)
+	box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT, Control.PRESET_MODE_MINSIZE, 14)
 
 
 func lines_waiting() -> int:

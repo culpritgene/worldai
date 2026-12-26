@@ -460,6 +460,7 @@ func _do_drop_ball(velocity: Vector2 = Vector2.ZERO, up: float = 0.0) -> bool:
 	if f:
 		var v := _way(velocity)
 		f.held_by = null
+		f.dropped = true
 		f.knock(Vector3(v.x, up + 0.6, v.y).limit_length(45.0), name)
 		f.airborne = true
 	holding = ""

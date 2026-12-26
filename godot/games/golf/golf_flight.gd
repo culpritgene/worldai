@@ -38,6 +38,8 @@ var curve := 0.0          # 1 bends as far right as this club can, -1 left
 var how := "stroke"
 ## A creature that carries the ball; while it does, nothing else moves it.
 var held_by: GolfCreature
+## Set down by a creature: only a stroke can hole a ball, so this one stops at the lip.
+var dropped := false
 var before: Vector3       # where it was one physics tick ago, for smooth drawing
 var _step := 0
 var _laws: Dictionary = {}
@@ -118,8 +120,10 @@ func advance() -> void:
 		if not airborne or up() < 0.15:
 			var near := Geometry2D.get_closest_point_to_segment(cup, Vector2(before.x, before.z), at())
 			if near.distance_to(cup) <= float(env["cup_radius"]) and vel.length() <= CAPTURE_SPEED and at().distance_to(Vector2(before.x, before.z)) < 3.0:
+				if dropped:
+					cup += Vector2(before.x - cup.x, before.z - cup.y).normalized() * (float(env["cup_radius"]) + 0.3)
 				pos = Vector3(cup.x, course.height(cup.x, cup.y), cup.y)
-				outcome = "holed"
+				outcome = "rest" if dropped else "holed"
 		if outcome == "" and not course.inside(pos.x, pos.z):
 			outcome = "out"
 	if outcome == "" and t >= MAX_S:

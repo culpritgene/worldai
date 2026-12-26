@@ -24,7 +24,7 @@ Needs Godot 4.7, [uv](https://docs.astral.sh/uv/) and a signed-in `claude` comma
 | G | Give Birdie a putt of up to 3 m |
 | Tab | View from above, with everything said so far |
 | M | Spoken voices on or off (macOS voices) |
-| Esc | Free the mouse, then quit |
+| Esc | Free the mouse and ask whether to leave; Esc again plays on |
 
 Whoever is further from the cup plays first. Birdie is free to go anywhere, look around, jump and swing at any time, also while you play. Only a swing at its own ball on its turn is a stroke; other swings touch nothing. The World is asked once after each hole; what it changes besides the land lasts for one hole.
 

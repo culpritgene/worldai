@@ -87,6 +87,7 @@ func _ready() -> void:
 		_figures[g] = f
 	_figures[_me].other = _figures[_rival]
 	_figures[_rival].other = _figures[_me]
+	_hud.leave_chosen.connect(_on_leave_chosen)
 	_hud.said.connect(func(t: String) -> void: _match.act("talk", {}, t))
 	_hud.line_shown.connect(func(who: String, text: String) -> void:
 		if who != "You":
@@ -418,7 +419,7 @@ func _turn_bell() -> void:
 ## On foot: turn the camera with the arrow keys, and step up to the ball on arrival.
 func _idle(delta: float) -> void:
 	for g: String in _figures:
-		_figures[g].looking = _body(g).at().distance_to(_body(_me if g == _rival else _rival).at()) < 12.0 and _body(g).speed_now < 0.2
+		_figures[g].looking = _body(g).at().distance_to(_body(_me if g == _rival else _rival).at()) < 12.0 and _body(g).speed_now < 0.2 and is_nan(_body(g).look)
 	if _hud.chat.visible:
 		return
 	_yaw += _axis(KEY_LEFT, KEY_RIGHT) * delta * 2.0
@@ -798,24 +799,34 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_yaw += (event as InputEventMouseMotion).relative.x * 0.004
 		_pitch = clampf(_pitch + (event as InputEventMouseMotion).relative.y * 0.003, -0.1, 1.2)
-	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed and _demo == "":
+	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed and _demo == "" and not _hud.is_asking_to_leave():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
 		_key((event as InputEventKey).physical_keycode)
+
+
+func _on_leave_chosen(leave: bool) -> void:
+	if leave:
+		_match.runner.event_log.close()
+		get_tree().quit()
+		return
+	_hud.ask_to_leave(false)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func _key(k: Key) -> void:
 	if k == KEY_ESCAPE:
 		if _hud.chat.visible:
 			_hud.close_chat()
-		elif Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not _s().get("over", false):
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-			_hud.tell("Esc again to quit, click to play on.")
+		elif _s().is_empty() or _s()["over"]:
+			_on_leave_chosen(true)  # nothing to lose
+		elif _hud.is_asking_to_leave():
+			_on_leave_chosen(false)
 		else:
-			_match.runner.event_log.close()
-			get_tree().quit()
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			_hud.ask_to_leave(true)
 		return
-	if _hud.chat.visible or _s().is_empty() or _s()["over"]:
+	if _hud.is_asking_to_leave() or _hud.chat.visible or _s().is_empty() or _s()["over"]:
 		return
 	match k:
 		KEY_SPACE:

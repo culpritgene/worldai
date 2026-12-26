@@ -402,6 +402,16 @@ func _test_free_moves() -> void:
 	_check(m.act("swing", {"club": "wedge", "aim_deg": 0.0, "power": 0.3}) == "", "the person tees off")
 	await _until(m, func() -> bool: return _events(m, "golf.shot").size() >= 2, "Birdie's stroke in steps")
 	_check(_events(m, "golf.shot")[-1].actor == "birdie", "swinging at its own ball on its turn is a stroke")
+	# It studies the cup while it has a shot to choose, and afterwards sees what it faces.
+	m.runner.submit(WaiIntent.start("go_to", {"target": "player", "arrive_distance": 8.0}), "birdie", "test")
+	await _until(m, func() -> bool: return (m.runner.actors["birdie"] as WaiActor).behaviors.running() == "", "a walk", 800.0)
+	birdie.look = NAN
+	var to_cup := (c.cup - birdie.at()).angle()
+	_check(absf(angle_difference(GolfObservation.view_heading(m.rules, "birdie", m.runner.state), to_cup)) < 0.01, "with a shot to choose it sees the cup")
+	var old_plan := m.rules.has_plan
+	m.rules.has_plan = func(_id: String) -> bool: return true
+	_check(absf(angle_difference(GolfObservation.view_heading(m.rules, "birdie", m.runner.state), GolfCourse.to_map(birdie.facing()).angle())) < 0.01, "with its shot chosen it sees what it faces")
+	m.rules.has_plan = old_plan
 	# Waiting a little out of reach, it still steps up to the ball for play_shot.
 	var swung := _events(m, "golf.swung").size()
 	var data := m.runner.state.data

@@ -32,19 +32,25 @@ static func golfer(rules: GolfRules, id: String, state: WaiWorldState) -> Dictio
 
 
 ## Which way a golfer looks, on the map: where it chose to look, else to the cup
-## while it has a ball to play, else the way it faces. Its picture is taken so.
+## while it has a shot to choose, else the way it faces, which is often towards
+## the other golfer. Its picture is taken so.
 static func view_heading(rules: GolfRules, id: String, state: WaiWorldState) -> float:
 	var body: GolfBody = (rules.bodies as GolfPlaces).bodies[id]
-	if is_nan(body.look) and rules.owes_shot(state, id):
+	if _studies_shot(rules, id, state):
 		var to_cup := rules.course(state).cup - body.at()
 		if to_cup.length() > 1.0:
 			return to_cup.angle()
 	return GolfCourse.to_map(body.gaze()).angle()
 
 
+static func _studies_shot(rules: GolfRules, id: String, state: WaiWorldState) -> bool:
+	var body: GolfBody = (rules.bodies as GolfPlaces).bodies[id]
+	return is_nan(body.look) and rules.owes_shot(state, id) and not rules.has_plan.call(id)
+
+
 static func view_caption(rules: GolfRules, id: String, state: WaiWorldState) -> String:
 	var body: GolfBody = (rules.bodies as GolfPlaces).bodies[id]
-	var towards := "the way you chose to look" if not is_nan(body.look) else ("the cup" if rules.owes_shot(state, id) else "the way you face")
+	var towards := "the way you chose to look" if not is_nan(body.look) else ("the cup" if _studies_shot(rules, id, state) else "the way you face")
 	return "The camera floats just behind your own character, who stands a little left of the middle, towards %s. The picture is 90 degrees wide, so bearing_deg 0 is its middle and 45 its right edge. Trust the numbers for distances and the picture for what is in the way." % towards
 
 

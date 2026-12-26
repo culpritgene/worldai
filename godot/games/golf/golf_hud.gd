@@ -10,6 +10,7 @@ const READ_MIN_S := 3.5
 const NOTE_S := 4.5
 
 signal said(text: String)
+signal leave_chosen(leave: bool)
 signal line_shown(speaker: String, text: String)
 
 var hole := _label(18)
@@ -24,6 +25,7 @@ var journal := _label(14)
 var chat := LineEdit.new()
 var picture := TextureRect.new()
 var meter := Control.new()
+var _quit := Button.new()
 var _subtitle := _label(20)
 var _card := _label(19)
 var _boxes: Dictionary = {}
@@ -68,9 +70,10 @@ func _ready() -> void:
 	bottom.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_box("card", _wrap(_card, 560), Control.PRESET_CENTER_TOP)
+	_box("leave", _leave_question(), Control.PRESET_CENTER)
 	for l: Label in [_subtitle, note, club, hint, _card]:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	for b: String in ["journal", "subtitle", "swing", "note", "card", "chat", "status", "picture"]:
+	for b: String in ["journal", "subtitle", "swing", "note", "card", "chat", "status", "picture", "leave"]:
 		_boxes[b].visible = false
 
 
@@ -150,6 +153,32 @@ func remember(text: String) -> void:
 func show_journal(on: bool) -> void:
 	journal.text = "\n".join(_history.slice(-14))
 	_boxes["journal"].visible = on and not _history.is_empty()
+
+
+func _leave_question() -> Control:
+	var ask := _label(20)
+	ask.text = "Leave the game? This match can't be continued later."
+	var stay := Button.new()
+	stay.text = "Keep playing  (Esc)"
+	stay.pressed.connect(func() -> void: leave_chosen.emit(false))
+	_quit.text = "Leave"
+	_quit.pressed.connect(func() -> void: leave_chosen.emit(true))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 16)
+	for b: Button in [stay, _quit]:
+		b.focus_mode = Control.FOCUS_NONE  # a stray Space or Enter must not press one
+		b.custom_minimum_size = Vector2(180, 40)
+		row.add_child(b)
+	return _column([ask, row])
+
+
+func ask_to_leave(on: bool) -> void:
+	_boxes["leave"].visible = on
+
+
+func is_asking_to_leave() -> bool:
+	return _boxes["leave"].visible
 
 
 ## A picture in the corner, for instance what somebody else sees. null hides it.

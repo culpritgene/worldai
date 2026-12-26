@@ -38,6 +38,7 @@ var _waited: Dictionary = {}   # golfer -> seconds everyone has waited for its s
 var _alone: Dictionary = {}    # golfer -> decisions since something happened that concerns it
 var _seen_near: Dictionary = {}  # creature and golfer -> sim_time of the last warning
 var _portal_until: Dictionary = {}
+var banter := 0               # lines AI golfers said since something happened
 var _was_turn := ""
 var _rng := RandomNumberGenerator.new()
 var _check_hole := false
@@ -108,6 +109,9 @@ func _on_event(e: WaiEvent) -> void:
 	if e.type in ["golf.hole_started", "golf.hole_ended", "golf.ball_at_rest", "golf.back_up"] \
 			or (e.actor in rules.golfers and not e.actor in rules.ai_golfers and e.type in ["actor.said", "golf.gestured", "golf.conceded", "golf.swung", "body.jumped"]):
 		_alone.clear()
+		banter = 0
+	elif e.type == "actor.said" and e.actor in rules.ai_golfers:
+		banter += 1
 	if e.type in ["golf.match_set_up", "golf.hole_started", "golf.changed", "golf.hole_ended"]:
 		places.set_course(rules.course(runner.state))
 		for g: String in flights:

@@ -59,6 +59,7 @@ The shared switches are described in `protocol/match_config.schema.json`. The on
 | `game.voices` | Speak lines aloud with the computer's voices |
 | `game.actors.<id>.sees` | `true`: with every question the AI gets a picture from a camera behind its own character, like yours, on top of the numbers. Pictures are kept in `golf_<time>_seen/` beside the match log |
 | `game.own_initiative` | How many times in a row an AI golfer may act with nothing new happening, so that an idle game does not use up your plan |
+| `game.banter` | How many lines two AI golfers may answer each other with after each shot. Each is a paid decision |
 | `game.patience_s` | How long an AI golfer may keep everybody waiting on its turn before a script plays for it |
 | `game.aim_error_deg`, `power_error` | How shaky Birdie's hands are |
 | `game.idle_check_s` | How often to check an idle AI is still there |

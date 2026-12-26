@@ -19,7 +19,7 @@ func _run_all() -> void:
 		_test_idle_minds_do_not_stall_the_match, _test_world_power_limits_its_changes, _test_guard_covers_a_lost_world,
 		_test_free_moves, _test_going_on_alone_has_a_limit, _test_a_ball_that_comes_back,
 		_test_shaping_and_obstacles, _test_balls_meet_people_and_balls, _test_kicks, _test_creature_code_is_judged, _test_a_creature_at_large, _test_world_mends_its_code,
-		_test_a_broadcast,
+		_test_a_broadcast, _test_two_minds_do_not_chat_for_ever,
 	]
 	var only := OS.get_environment("WAI_TEST")
 	for t in tests:
@@ -681,8 +681,25 @@ func _test_a_broadcast() -> void:
 		return m.runner.state.data["over"], "a watched match", 900.0)
 	for shot: String in ["swing", "ball", "walk", "visit"]:
 		_check(shots.has(shot), "the camera shows a %s" % shot)
+	_check(GolfRules._shorten("three hits and it leaves", 16) == "three hits and…", "long words to the golfers end at a word")
 	_check(m.human == "" and g._view.creature_figure("Smaug") == null, "nobody plays by hand, and the dragon is gone")
 	print("pass  a match without a person films itself")
 	g.queue_free()
 	OS.unset_environment("WAI_GOLF_CONFIG")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+func _test_two_minds_do_not_chat_for_ever() -> void:
+	var config := GolfMatch.load_config("res://games/golf/competition_config.json")
+	config["time"]["mode"] = "lockstep"
+	for a: Dictionary in config["actors"]:
+		a["controller"] = "script"
+	var m := GolfMatch.build(root, config)
+	var chatty := WaiScriptController.make(func(_r: WaiDecisionRequest) -> WaiIntent: return WaiIntent.make("talk", {}, "And another thing."))
+	for g in m.rules.golfers:
+		(m.runner.actors[g] as WaiActor).set_controller(chatty)
+	m.runner.run_match()
+	await _until(m, func() -> bool: return m.runner.sim_time > 5.0, "a few seconds")
+	_check(_events(m, "actor.said").size() in [2, 3, 4], "a short exchange, then golf: %d lines" % _events(m, "actor.said").size())
+	print("pass  two minds do not chat for ever")
+	m.dispose()

@@ -25,6 +25,7 @@
     "voices": true,
     "idle_check_s": 180,
     "own_initiative": 8,
+    "banter": 1,
     "patience_s": 200,
     "aim_error_deg": 1.2,
     "power_error": 0.025,

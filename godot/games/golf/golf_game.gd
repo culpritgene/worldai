@@ -159,12 +159,20 @@ func _check_minds() -> void:
 	_hud.show_card("Waking up %s…" % " and ".join(_match.guards.keys().map(func(id: String) -> String: return id.capitalize())))
 	var t0 := Time.get_ticks_msec()
 	while not _match.client.is_reachable() and Time.get_ticks_msec() - t0 < 10000:
-		await get_tree().process_frame
+		await _breathe()
 	for id: String in _match.guards:
 		_match.client.check_health(id, _match.minds[id], true)
 	while _match.guards.values().any(func(g: WaiGuardedController) -> bool: return g.state == WaiGuardedController.UNKNOWN) and Time.get_ticks_msec() - t0 < 75000:
-		await get_tree().process_frame
+		await _breathe()
 	_hud.dismiss()
+
+
+## Let the minds answer. A film stands still meanwhile, so that nobody has to watch it.
+func _breathe() -> void:
+	if _filming:
+		_match.runner.wait_in_place.call()
+	else:
+		await get_tree().process_frame
 
 
 func _on_health(id: String, deep: bool, ok: bool, detail: String) -> void:

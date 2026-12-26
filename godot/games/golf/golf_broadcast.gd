@@ -95,6 +95,11 @@ func _look(from: Vector3, at: Vector3, speed: float, cut: bool) -> void:
 
 func _sees(from: Vector3, at: Vector3) -> bool:
 	var c := _course()
+	for k in match_.director.creatures:
+		if k.is_there():
+			var m := GolfCourse.to_3d(k.middle().x, k.middle().y, k.middle().z)
+			if at.distance_to(m) > k.radius() * 1.5 and m.distance_to(Geometry3D.get_closest_point_to_segment(m, from, at)) < k.radius() * 1.2:
+				return false
 	for i in 8:
 		var p := from.lerp(at, i / 8.0)
 		var m := GolfCourse.to_map(p)

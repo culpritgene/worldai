@@ -34,6 +34,7 @@ static func build(parent: Node, p_config: Dictionary, mind_url: String = "", tok
 	m.rules.bodies = m.places
 	m.rules.has_plan = m._has_plan
 	m.rules.may_act_alone = func(id: String) -> bool: return m.director.initiative(id) > 0
+	m.rules.may_answer_ai = func() -> bool: return m.director.banter < int(game.get("banter", 1))
 	m.places.ball_of = func(id: String) -> Vector2: return m.director.ball_position(id)
 	m.places.creature_of = func(id: String) -> GolfCreature:
 		for c in m.director.creatures:

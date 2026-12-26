@@ -81,6 +81,8 @@ var bodies: WaiWorldQuery
 var has_plan := func(_golfer: String) -> bool: return false
 ## May this golfer go on doing things nobody prompted? Set by the match.
 var may_act_alone := func(_golfer: String) -> bool: return true
+## May an AI golfer still answer another one? Set by the match.
+var may_answer_ai := func() -> bool: return true
 var world_power := WaiRole.Power.CODE
 var golfers: PackedStringArray = []
 ## Golfers whose swings get simulated hand error.
@@ -299,6 +301,15 @@ func available_actions(actor_id: String, state: WaiWorldState) -> Array[Dictiona
 	return acts
 
 
+## Cut at a word, not in the middle of one.
+static func _shorten(text: String, most: int) -> String:
+	text = text.strip_edges()
+	if text.length() <= most:
+		return text
+	var cut := text.left(most - 1)
+	return cut.left(maxi(cut.rfind(" "), most / 2)).rstrip(" ,;:") + "…"
+
+
 ## The World acts between holes, never before the first one.
 func may_change(state: WaiWorldState) -> bool:
 	return state.data["phase"] == "break" and int(state.data["hole"]) >= 0 and not state.data["over"]
@@ -337,8 +348,8 @@ func wakes(actor_id: String, event: WaiEvent) -> bool:
 			return true
 		"golf.hole_ended":
 			return int(event.payload["next_hole"]) >= 0
-		"actor.said":  # two AIs may talk for a while, but not for ever
-			return event.actor != world_id and (not event.actor in ai_golfers or may_act_alone.call(actor_id))
+		"actor.said":  # an exchange between two AIs is short, since every line is paid for
+			return event.actor != world_id and (not event.actor in ai_golfers or (may_answer_ai.call() and may_act_alone.call(actor_id)))
 		"golf.gestured", "golf.swung", "body.jumped":
 			return not event.actor in ai_golfers and bodies != null and bodies.distance(actor_id, event.actor) <= HEARING_M
 		"golf.ball_struck":  # hit, but still standing
@@ -378,13 +389,13 @@ func _change_schemas() -> Array:
 	if world_power >= WaiRole.Power.CODE:
 		out.append(_op("write_law", "Write a new law as code. It applies to every golfer, for the next hole only.", {
 			"name": {"type": "string", "description": "Short title the golfers will see."},
-			"tells_players": {"type": "string", "description": "What it does, in plain words, for the golfers. Be truthful."},
+			"tells_players": {"type": "string", "description": "What it does, in plain words, for the golfers. Be truthful. At most 140 characters."},
 			"trigger": {"type": "string", "enum": GolfRuleCode.TRIGGERS.keys()},
 			"when": {"type": "string", "description": "Condition expression; empty means always."},
 			"set": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Output name to expression."}}, ["when"]))
 		out.append(_op("write_code", "Write a program that runs while the next hole(s) are played: a creature, a machine, a ghost, or a rule of play without a body.", place.merged({
 			"name": {"type": "string", "description": "Short name the golfers will see and may call it by."},
-			"tells_players": {"type": "string", "description": "What the golfers are told about it, in plain words. Hint at how it can be handled."},
+			"tells_players": {"type": "string", "description": "What the golfers are told about it, in plain words. Hint at how it can be handled. At most 180 characters."},
 			"look": {"type": "string", "enum": GolfCreature.LOOKS, "description": "parts = built from your own `parts`; none = no body."},
 			"parts": {"type": "array", "items": _object({"shape": {"type": "string", "enum": GolfCreature.SHAPES}, "at": {"type": "array", "items": {"type": "number"}, "description": "[forward, up, right] of its middle, metres at size 1"},
 				"size": {"type": "array", "items": {"type": "number"}, "description": "[length, height, width]"}, "colour": {"type": "string", "description": "#rrggbb"}})},
@@ -634,7 +645,7 @@ func _judge(c: Dictionary, s: Dictionary, ground: GolfCourse) -> String:
 				c["value"] = roundi(c["value"])
 		"write_law":
 			c["name"] = str(c["name"]).strip_edges().left(40)
-			c["tells_players"] = str(c["tells_players"]).left(160)
+			c["tells_players"] = _shorten(str(c["tells_players"]), 160)
 			if c["name"] == "" or c["tells_players"] == "":
 				return "a law needs a name and an explanation for the golfers"
 			var known: bool = s["laws"].any(func(l: Dictionary) -> bool: return l["name"] == c["name"])
@@ -643,7 +654,7 @@ func _judge(c: Dictionary, s: Dictionary, ground: GolfCourse) -> String:
 			return GolfRuleCode.problem(c)
 		"write_code":
 			c["name"] = str(c["name"]).strip_edges().left(30)
-			c["tells_players"] = str(c["tells_players"]).left(200)
+			c["tells_players"] = _shorten(str(c["tells_players"]), 200)
 			if c["name"] == "" or c["tells_players"] == "":
 				return "it needs a name and a word to the golfers"
 			c["size"] = float(c.get("size", 1.0))

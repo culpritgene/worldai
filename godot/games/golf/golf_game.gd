@@ -786,7 +786,7 @@ func _text() -> void:
 		if not is_equal_approx(float(s["physics"][k]), 1.0):
 			notes.append("%s × %.1f" % [k.replace("_", " ").capitalize(), s["physics"][k]])
 	for k: String in s["rules"]:
-		if float(s["rules"][k]) != float(GolfRules.TUNABLES[k][2]):
+		if float(s["rules"][k]) != float(GolfRules.normal_rules(s["layout"])[k]):
 			notes.append("%s: %s%s" % [k.replace("_", " ").capitalize(), s["rules"][k], _unit(k)])
 	for l: Dictionary in s["laws"]:
 		notes.append(l["tells_players"])

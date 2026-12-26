@@ -17,6 +17,7 @@
     "max_strokes": 10,
     "hole_limit_s": 420,
     "obstacles": true,
+    "difficulty": "hard",
     "world_restraint": "wild",
     "changes_per_break": 3,
     "max_laws": 2,

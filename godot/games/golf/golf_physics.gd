@@ -30,6 +30,9 @@ const CLUB_NOTES := {
 	"iron8": "higher, stops sooner", "wedge": "high, short, full spin", "sand_wedge": "highest and shortest; the club for sand, mud and deep rough", "putter": "rolls only, no spin or curve",
 }
 
+## How far a club strays when the match is hard: times config aim_error_deg and power_error.
+const WILD := {"driver": 2.0, "wood3": 1.7, "iron5": 1.4, "iron8": 1.2, "wedge": 1.0, "sand_wedge": 1.0, "putter": 0.6}
+
 ## Multipliers the world can change. 1.0 is normal.
 const NORMAL := {"gravity": 1.0, "bounce": 1.0, "grip": 1.0, "club_power": 1.0}
 
@@ -37,6 +40,13 @@ const NORMAL := {"gravity": 1.0, "bounce": 1.0, "grip": 1.0, "club_power": 1.0}
 ## How much of a full shot this club gives from this ground.
 static func lie_power(club: String, surface: String) -> float:
 	return (CLUBS[club]["lies"] as Dictionary).get(surface, GolfCourse.SURFACE[surface]["power"])
+
+
+## How much harder than an easy stroke this one is to control: a wild club, more
+## than 80% power, bad ground, and spin or curve all add to it.
+static func risk(shot: Dictionary, surface: String) -> float:
+	var shaped := maxf(absf(shot.get("spin", 0.0)), absf(shot.get("curve", 0.0)))
+	return float(WILD[shot["club"]]) * (1.0 + 3.0 * maxf(0.0, float(shot["power"]) - 0.8)) * (1.0 + 1.5 * (1.0 - lie_power(shot["club"], surface))) * (1.0 + 0.5 * shaped)
 
 
 ## env: {wind: [along, right], physics: {...}, laws: [...], cup_radius, facts: {strokes, behind}, clock}
@@ -50,14 +60,14 @@ static func fly(course: GolfCourse, from: Vector2, shot: Dictionary, env: Dictio
 
 ## Where each club lands and stops on flat fairway in still air, under the physics
 ## in force. Every golfer gets this chart.
-static func club_chart(phys: Dictionary) -> Dictionary:
-	var flat := GolfCourse.flat(380.0)
+static func club_chart(phys: Dictionary, play: Dictionary = {}) -> Dictionary:
+	var flat := GolfCourse.flat(380.0, 1.0, play)
 	var env := {"wind": [0.0, 0.0], "physics": phys, "laws": [], "cup_radius": 0.0, "facts": {}}
 	var chart := {}
 	for club in CLUB_NAMES:
 		if club == "putter":
 			var speed: float = CLUBS[club]["speed"] * sqrt(float(phys["club_power"]))
-			var brake: float = GolfCourse.SURFACE["green"]["grip"] * GolfFlight.G * float(phys["gravity"]) * float(phys["grip"])
+			var brake: float = flat.grip("green") * GolfFlight.G * float(phys["gravity"]) * float(phys["grip"])
 			chart[club] = {"carry": 0, "total": snappedf(speed * speed / (2.0 * brake), 0.1)}
 			continue
 		var r := fly(flat, Vector2.ZERO, {"club": club, "aim_deg": 0.0, "power": 1.0}, env)
@@ -66,8 +76,8 @@ static func club_chart(phys: Dictionary) -> Dictionary:
 
 
 ## How a full shot changes with full backspin and full curve on flat fairway, for the briefs.
-static func shaping_chart(phys: Dictionary) -> Dictionary:
-	var flat := GolfCourse.flat(380.0)
+static func shaping_chart(phys: Dictionary, play: Dictionary = {}) -> Dictionary:
+	var flat := GolfCourse.flat(380.0, 1.0, play)
 	var env := {"wind": [0.0, 0.0], "physics": phys, "laws": [], "cup_radius": 0.0, "facts": {}}
 	var chart := {}
 	for club in CLUB_NAMES:

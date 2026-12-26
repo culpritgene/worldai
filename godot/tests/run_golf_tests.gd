@@ -19,7 +19,7 @@ func _run_all() -> void:
 		_test_idle_minds_do_not_stall_the_match, _test_world_power_limits_its_changes, _test_guard_covers_a_lost_world,
 		_test_free_moves, _test_going_on_alone_has_a_limit, _test_a_ball_that_comes_back,
 		_test_shaping_and_obstacles, _test_balls_meet_people_and_balls, _test_kicks, _test_creature_code_is_judged, _test_a_creature_at_large, _test_world_mends_its_code,
-		_test_a_broadcast, _test_two_minds_do_not_chat_for_ever,
+		_test_a_broadcast, _test_two_minds_do_not_chat_for_ever, _test_hard_course,
 	]
 	var only := OS.get_environment("WAI_TEST")
 	for t in tests:
@@ -44,6 +44,7 @@ func _config(changes: Dictionary = {}) -> Dictionary:
 	c["time"]["mode"] = "lockstep"
 	for a: Dictionary in c["actors"]:
 		a["controller"] = "script"
+	c["game"]["difficulty"] = "friendly"  # most tests count on it
 	c["game"].merge(changes, true)
 	return c
 
@@ -712,4 +713,36 @@ func _test_two_minds_do_not_chat_for_ever() -> void:
 	await _until(m, func() -> bool: return m.runner.sim_time > 5.0, "a few seconds")
 	_check(_events(m, "actor.said").size() in [2, 3, 4], "a short exchange, then golf: %d lines" % _events(m, "actor.said").size())
 	print("pass  two minds do not chat for ever")
+	m.dispose()
+
+
+func _test_hard_course() -> void:
+	var easy := GolfPhysics.club_chart(GolfPhysics.NORMAL)
+	var chart := GolfPhysics.club_chart(GolfPhysics.NORMAL, GolfRules.HARD_PLAY)
+	_check(chart["driver"]["total"] < easy["driver"]["total"] * 0.8 and chart["putter"]["total"] > easy["putter"]["total"], "clubs carry less, greens run faster: %s" % [chart])
+	var flat := GolfCourse.flat(20.0, 30.0, GolfRules.HARD_PLAY)
+	var env := {"wind": [0.0, 0.0], "physics": GolfPhysics.NORMAL, "laws": [], "cup_radius": 0.2, "facts": {}}
+	var putt := func(aim_deg: float, reach: float) -> String:
+		return GolfPhysics.fly(flat, Vector2(15.0, 0.0), {"club": "putter", "aim_deg": aim_deg, "power": reach / chart["putter"]["total"]}, env)["outcome"]
+	_check(putt.call(0.0, 5.5) == "holed" and putt.call(0.0, 14.0) == "rest", "only a gentle ball drops")
+	_check(putt.call(1.9, 5.5) == "holed" and putt.call(1.9, 9.0) == "rest", "at the edge it must be gentler still")
+	var shot := {"club": "driver", "power": 1.0, "curve": 1.0}
+	_check(GolfPhysics.risk(shot, "rough") > GolfPhysics.risk(shot, "tee") and GolfPhysics.risk(shot, "tee") > 3.0 * GolfPhysics.risk({"club": "wedge", "power": 0.5}, "tee"), "bold strokes stray more")
+	var m := _build({"difficulty": "hard", "holes": 4})
+	m.runner.run_match()
+	await _until(m, func() -> bool: return m.runner.state.data.get("phase") == "play", "play")
+	var s: Dictionary = m.runner.state.data
+	_check(s["rules"]["cup_radius"] == 0.2 and s["layout"]["holes"].all(func(h: Dictionary) -> bool: return h["cup"] != h["green"]), "a small cup off the middle of its green")
+	var facts: Dictionary = m.rules.observe("birdie", m.runner.state, [] as Array[WaiEvent])["parts"][1]["facts"]
+	_check(facts.has("typical_miss") and not facts.has("slope_percent") and facts["slope"]["at_cup"] is String and not facts.has("rules_this_hole"), "slopes in words, and how far each club strays")
+	for i in s["layout"]["holes"].size():  # a ball must be able to lie still by the cup
+		var c := GolfCourse.build(s["layout"], i)
+		var steepest := 0.0
+		for k in 8:
+			var p := c.cup + Vector2.from_angle(k * TAU / 8.0) * 1.5
+			steepest = maxf(steepest, c.slope(p.x, p.y).length())
+		_check(steepest < c.grip("green") and c.surface(c.cup.x, c.cup.y) == "green", "hole %d: slope %.3f by the cup" % [i + 1, steepest])
+	await _until(m, func() -> bool: return m.runner.state.data["over"], "the end", 1200.0)
+	_check(m.runner.state.data["over"], "scripted golfers finish it: %s" % [m.runner.state.data["totals"]])
+	print("pass  the hard course: %s" % [m.runner.state.data["totals"]])
 	m.dispose()

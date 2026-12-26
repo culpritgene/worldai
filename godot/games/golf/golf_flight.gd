@@ -12,7 +12,6 @@ const G := 9.81
 const DRAG := 0.0042
 const LIFT := 0.0016
 const BEND := 0.036       # sideways pull of a full curve, per m/s
-const CAPTURE_SPEED := 7.0
 const BOOST_MPS2 := 11.0
 const FAN_MPS2 := 13.0
 
@@ -51,7 +50,7 @@ static func stroke(p_course: GolfCourse, p_from: Vector2, shot: Dictionary, p_en
 	var club: Dictionary = GolfPhysics.CLUBS[shot["club"]]
 	var phys: Dictionary = p_env["physics"]
 	var lie := p_course.surface(p_from.x, p_from.y)
-	var speed: float = club["speed"] * pow(clampf(shot["power"], 0.0, 1.0), club["response"]) * GolfPhysics.lie_power(shot["club"], lie) * sqrt(float(phys["club_power"]))
+	var speed: float = club["speed"] * pow(clampf(shot["power"], 0.0, 1.0), club["response"]) * GolfPhysics.lie_power(shot["club"], lie) * sqrt(float(phys["club_power"]) * (1.0 if shot["club"] == "putter" else float(p_course.play["reach"])))
 	var loft := deg_to_rad(club["loft"])
 	var dir := Vector2.from_angle((p_course.cup - p_from).angle() + deg_to_rad(shot["aim_deg"]))
 	var f := launch(p_course, p_from, Vector3(dir.x * cos(loft), sin(loft), dir.y * cos(loft)) * speed, p_env)
@@ -119,7 +118,7 @@ func advance() -> void:
 		var cup := course.cup
 		if not airborne or up() < 0.15:
 			var near := Geometry2D.get_closest_point_to_segment(cup, Vector2(before.x, before.z), at())
-			if near.distance_to(cup) <= float(env["cup_radius"]) and vel.length() <= CAPTURE_SPEED and at().distance_to(Vector2(before.x, before.z)) < 3.0:
+			if near.distance_to(cup) <= float(env["cup_radius"]) and vel.length() <= _capture(near.distance_to(cup)) and at().distance_to(Vector2(before.x, before.z)) < 3.0:
 				if dropped:
 					cup += Vector2(before.x - cup.x, before.z - cup.y).normalized() * (float(env["cup_radius"]) + 0.3)
 				pos = Vector3(cup.x, course.height(cup.x, cup.y), cup.y)
@@ -132,9 +131,16 @@ func advance() -> void:
 		_finish()
 
 
+## The fastest ball the cup takes when it passes this far from its middle.
+func _capture(off: float) -> float:
+	var most: float = course.play["capture"]
+	return most * (1.0 - 0.75 * pow(off / float(env["cup_radius"]), 2.0)) if course.play["lip"] else most
+
+
 func _fly() -> void:
 	var g: float = G * float(env["physics"]["gravity"])
-	var rel := vel - Vector3(env["wind"][0], 0.0, env["wind"][1])
+	var climb := clampf(0.5 + up() / 24.0, 0.5, 1.6) if course.play["wind_climbs"] else 1.0
+	var rel := vel - Vector3(env["wind"][0], 0.0, env["wind"][1]) * climb
 	var s := rel.length()
 	var acc := Vector3(0, -g, 0) - rel * (DRAG * s)
 	acc.y += LIFT * (1.0 + 0.8 * spin) * s * Vector2(rel.x, rel.z).length() * minf(1.0, float(env["physics"]["gravity"]))
@@ -184,7 +190,7 @@ func _roll() -> void:
 	var g: float = G * float(env["physics"]["gravity"])
 	var flat := Vector2(vel.x, vel.z)
 	var pull := -course.slope(pos.x, pos.z) * g + course.fan_wind(pos, up()) * FAN_MPS2 * 0.25
-	var brake: float = GolfCourse.SURFACE[kind]["grip"] * g * float(env["physics"]["grip"])
+	var brake: float = course.grip(kind) * g * float(env["physics"]["grip"])
 	if kind == "boost" and flat.length() < 32.0:
 		pull += Vector2.from_angle(deg_to_rad(ground.get("toward_deg", 0.0))) * BOOST_MPS2
 	flat += pull * DT

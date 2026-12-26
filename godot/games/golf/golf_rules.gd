@@ -66,9 +66,13 @@ const LAND := {
 	],
 }
 
+## game.difficulty "hard": shorter clubs, faster and smaller targets, wind that grows with
+## height. The course gets tighter with it (_lay_out), and risky strokes stray (GolfPhysics.risk).
+const HARD_PLAY := {"reach": 0.62, "green_grip": 0.065, "cup_radius": 0.2, "capture": 3.0, "lip": true, "wind_climbs": true}
+
 ## Rules the World may set as data: [lowest, highest, default].
 const TUNABLES := {
-	"cup_radius": [0.2, 2.0, 0.4],
+	"cup_radius": [0.15, 2.0, 0.4],
 	"water_penalty": [0, 3, 1],
 	"out_penalty": [0, 3, 1],
 }
@@ -121,10 +125,11 @@ func setup(_state: WaiWorldState, _actor_ids: PackedStringArray, rng: RandomNumb
 	})]
 
 
-static func normal_rules() -> Dictionary:
+static func normal_rules(layout: Dictionary = {}) -> Dictionary:
 	var rules := {}
 	for k: String in TUNABLES:
 		rules[k] = TUNABLES[k][2]
+	rules["cup_radius"] = layout.get("play", GolfCourse.PLAY)["cup_radius"]
 	return rules
 
 
@@ -141,7 +146,7 @@ func apply(state: WaiWorldState, event: WaiEvent) -> void:
 			s.merge({
 				"golfers": p["golfers"], "world": p["world"], "holes": p["holes"], "layout": (p["layout"] as Dictionary).duplicate(true),
 				"totals": totals, "balls": balls, "card": [], "hole": -1, "phase": "break", "next_id": 1, "over": false,
-				"things": [], "break_changes": 0, "break_tries": 0, "laws": [], "rules": normal_rules(), "physics": GolfPhysics.NORMAL.duplicate(), "wind": p["wind"], "quiet_holes": 0,
+				"things": [], "break_changes": 0, "break_tries": 0, "laws": [], "rules": normal_rules(p["layout"]), "physics": GolfPhysics.NORMAL.duplicate(), "wind": p["wind"], "quiet_holes": 0,
 			}, true)
 		"golf.changed":
 			_apply_change(s, p["change"])
@@ -204,7 +209,7 @@ func apply(state: WaiWorldState, event: WaiEvent) -> void:
 				if t["holes_left"] > 0 and not t.has("broken"):
 					lasting.append(t)
 			s["things"] = lasting
-			s["rules"] = normal_rules()
+			s["rules"] = normal_rules(s["layout"])
 			s["physics"] = GolfPhysics.NORMAL.duplicate()
 			s["wind"] = p["next_wind"]
 
@@ -231,7 +236,7 @@ func course(state: WaiWorldState) -> GolfCourse:
 func chart(state: WaiWorldState) -> Dictionary:
 	var key := JSON.stringify(state.data["physics"])
 	if not _charts.has(key):
-		_charts[key] = GolfPhysics.club_chart(state.data["physics"])
+		_charts[key] = GolfPhysics.club_chart(state.data["physics"], state.data["layout"].get("play", {}))
 	return _charts[key]
 
 
@@ -239,7 +244,7 @@ func chart(state: WaiWorldState) -> Dictionary:
 func shaping(state: WaiWorldState) -> Dictionary:
 	var key := "shaped" + JSON.stringify(state.data["physics"])
 	if not _charts.has(key):
-		_charts[key] = GolfPhysics.shaping_chart(state.data["physics"])
+		_charts[key] = GolfPhysics.shaping_chart(state.data["physics"], state.data["layout"].get("play", {}))
 	return _charts[key]
 
 
@@ -386,7 +391,7 @@ func _change_schemas() -> Array:
 	if world_power >= WaiRole.Power.RULES:
 		out.append(_op("physics", "Multiply a law of nature for the next hole. 1 is normal.", {
 			"what": {"type": "string", "enum": PHYSICS_RANGE.keys()}, "value": _num(0.2, 3)}))
-		out.append(_op("rule", "Set a rule for the next hole. cup_radius in metres (normal 0.4; 0.8 is generous, 1.5 is huge); penalties in strokes (normal 1).", {
+		out.append(_op("rule", "Set a rule for the next hole. cup_radius in metres (normal %s; 0.8 is generous, 1.5 is huge); penalties in strokes (normal 1)." % (HARD_PLAY if hard() else GolfCourse.PLAY)["cup_radius"], {
 			"rule": {"type": "string", "enum": TUNABLES.keys()}, "value": _num(0, 3)}))
 	if world_power >= WaiRole.Power.CODE:
 		out.append(_op("write_law", "Write a new law as code. It applies to every golfer, for the next hole only.", {
@@ -726,9 +731,13 @@ func _resolve_swing(g: String, a: Dictionary, state: WaiWorldState, rng: RandomN
 	var ball: Dictionary = state.data["balls"][g]
 	var shot := {"club": a["club"], "aim_deg": float(a["aim_deg"]) + float(a.get("slip_deg", 0.0)), "power": float(a["power"]),
 		"spin": float(a.get("spin", 0.0)), "curve": float(a.get("curve", 0.0))}
-	if g in ai_golfers:  # a person's hands add their own error; a model's need some
-		shot["aim_deg"] += rng.randfn(0.0, float(config["aim_error_deg"]))
-		shot["power"] = clampf(shot["power"] * (1.0 + rng.randfn(0.0, float(config["power_error"]))), 0.005, 1.0)
+	var at := ball_at(state, g)
+	var stray := GolfPhysics.risk(shot, course(state).surface(at.x, at.y)) if hard() else 1.0
+	if g not in ai_golfers:  # a person's hands add their own error; a model's need some
+		stray = maxf(0.0, stray - 1.0)
+	if stray > 0.0:
+		shot["aim_deg"] += rng.randfn(0.0, float(config["aim_error_deg"]) * stray)
+		shot["power"] = clampf(shot["power"] * (1.0 + rng.randfn(0.0, float(config["power_error"]) * stray)), 0.005, 1.0)
 	return WaiEvent.make("golf.shot", {
 		"club": shot["club"], "aim_deg": snappedf(shot["aim_deg"], 0.1), "power": snappedf(shot["power"], 0.001), "spin": snappedf(shot["spin"], 0.01), "curve": snappedf(shot["curve"], 0.01),
 		"from": ball["at"], "strokes": int(ball["strokes"]) + 1,
@@ -753,10 +762,12 @@ func rest_events(g: String, flight: GolfFlight, state: WaiWorldState) -> Array[W
 	if picked_up:
 		strokes = int(config["max_strokes"])
 	var end := Vector2(ends[0], ends[1])
+	var missed := (flight.at() - ground.cup).rotated(-(ground.cup - flight.from).angle()) if r["outcome"] != "holed" else Vector2.ZERO  # seen from where it was hit
 	var events: Array[WaiEvent] = [WaiEvent.make("golf.ball_at_rest", {
 		"at": ends, "outcome": r["outcome"], "how": flight.how, "surface": ground.surface(end.x, end.y),
 		"distance": snappedf(flight.from.distance_to(flight.at()), 0.1),
 		"to_cup": 0.0 if r["outcome"] == "holed" else snappedf(end.distance_to(ground.cup), 0.1), "strokes": strokes, "law_penalty": r["penalty"],
+		"past_cup_m": snappedf(missed.x, 0.1), "right_of_cup_m": snappedf(missed.y, 0.1),
 		"laws_fired": r["laws_fired"], "came_back_m": _came_back(flight.from, r["track"]), "done": r["outcome"] == "holed" or picked_up, "picked_up": picked_up,
 		"seconds": r["seconds"], "hits": r["hits"].slice(0, 10), "track": r["track"],
 	}, g)]
@@ -812,8 +823,12 @@ func behind(state: WaiWorldState, golfer: String) -> int:
 	return total(state, golfer) - best if best < 1 << 30 else 0
 
 
-static func _breeze(rng: RandomNumberGenerator) -> Array:
-	var wind := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.5, 4.0)
+func hard() -> bool:
+	return config.get("difficulty", "friendly") == "hard"
+
+
+func _breeze(rng: RandomNumberGenerator) -> Array:
+	var wind := Vector2.from_angle(rng.randf() * TAU) * (rng.randf_range(3.0, 8.0) if hard() else rng.randf_range(0.5, 4.0))
 	return [snappedf(wind.x, 0.1), snappedf(wind.y, 0.1)]
 
 
@@ -823,7 +838,7 @@ func _lay_out(rng: RandomNumberGenerator) -> Dictionary:
 	for h: Dictionary in LAND["holes"]:
 		var tee := Vector2(h["tee"][0], h["tee"][1])
 		var green := Vector2(h["green"][0], h["green"][1])
-		var side := (green - tee).orthogonal().normalized() * float(h["bend"])
+		var side := (green - tee).orthogonal().normalized() * float(h["bend"]) * (1.6 if hard() else 1.0)
 		var line: Array = []
 		for step: Array in [[0.22, 0.45], [0.5, 1.0], [0.8, 0.45], [1.0, 0.0]]:
 			var p: Vector2 = tee.lerp(green, step[0]) + side * step[1]
@@ -831,6 +846,9 @@ func _lay_out(rng: RandomNumberGenerator) -> Dictionary:
 		holes.append({"par": h["par"], "tee": h["tee"], "cup": h["green"], "green": h["green"], "green_radius": h["green_radius"],
 			"green_tilt": snappedf(rng.randf_range(-0.018, 0.018), 0.001), "fairway": line, "fairway_half_width": 10.0})
 	var features: Array = []
+	if hard():
+		for h: Dictionary in holes:
+			features.append_array(_tighten(h, rng))
 	for f: Array in LAND["features"]:
 		features.append({"op": "paint", "surface": f[0], "along": f[1], "right": f[2], "radius": f[3]})
 	for i in holes.size():
@@ -860,7 +878,32 @@ func _lay_out(rng: RandomNumberGenerator) -> Dictionary:
 			trees += 1
 	for i in features.size():
 		features[i]["id"] = -1 - i  # the course's own features have negative ids
-	return {"low": LAND["low"], "high": LAND["high"], "relief": LAND["relief"], "land_seed": rng.randi_range(1, 99999), "holes": holes, "features": features}
+	var out := {"low": LAND["low"], "high": LAND["high"], "relief": LAND["relief"], "land_seed": rng.randi_range(1, 99999), "holes": holes, "features": features}
+	if hard():
+		out["play"] = HARD_PLAY
+	return out
+
+
+## Make a hole hard: a narrow fairway, a small sloping green with the cup near its
+## edge, sand where a short or straight ball lands. Returns the new hazards.
+static func _tighten(h: Dictionary, rng: RandomNumberGenerator) -> Array:
+	var tee := Vector2(h["tee"][0], h["tee"][1])
+	var green := Vector2(h["green"][0], h["green"][1])
+	var way := (green - tee).normalized()
+	var length := tee.distance_to(green)
+	h["fairway_half_width"] = 7.0
+	h["green_radius"] = float(h["green_radius"]) * 0.85
+	h["green_tilt"] = snappedf(rng.randf_range(0.012, 0.026) * (1.0 if rng.randf() < 0.5 else -1.0), 0.001)
+	h["green_wave"] = [0.05, snappedf(rng.randf_range(12.0, 16.0), 0.1), snappedf(rng.randf() * TAU, 0.01)]
+	var r: float = h["green_radius"]
+	var side := 1.0 if rng.randf() < 0.5 else -1.0
+	var cup := green + way.rotated(side * rng.randf_range(0.3, 1.3)) * r * rng.randf_range(0.3, 0.5)
+	h["cup"] = [snappedf(cup.x, 0.1), snappedf(cup.y, 0.1)]
+	var spots := [["sand", green - way * (r + 5.0) + way.orthogonal() * side * -1.5, 4.0], ["sand", green - way.orthogonal() * side * (r + 4.0), 3.5], ["deep_rough", green + way * (r + 6.0), 5.0]]
+	if int(h["par"]) > 3:  # the fairway bends round it
+		spots.append(["water", tee + way * length * 0.55, 8.0])
+	return spots.map(func(s: Array) -> Dictionary:
+		return {"op": "paint", "surface": s[0], "along": snappedf(s[1].x, 0.1), "right": snappedf(s[1].y, 0.1), "radius": s[2]})
 
 
 static func _room_for_tree(p: Vector2, holes: Array, features: Array) -> bool:

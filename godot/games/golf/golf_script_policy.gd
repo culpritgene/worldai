@@ -60,7 +60,7 @@ static func choose_swing(rules: GolfRules, id: String, state: WaiWorldState) -> 
 	if lie == "green" or (d < 14.0 and lie in ["fairway", "ice", "rubber", "boost", "tee", "rough"]):
 		var full: float = chart["putter"]["total"] * give.call("putter")
 		for reach: float in [0.9, 1.02, 1.12, 1.25, 1.45]:
-			for aim: float in [0.0, -4.0, 4.0]:
+			for aim: float in [0.0, -4.0, 4.0, -9.0, 9.0] if rules.hard() else [0.0, -4.0, 4.0]:
 				tries.append({"club": "putter", "aim_deg": aim, "power": clampf(d * reach / full, 0.01, 1.0)})
 	else:
 		var club := "driver"

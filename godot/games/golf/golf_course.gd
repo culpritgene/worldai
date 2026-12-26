@@ -41,12 +41,18 @@ const FAN_TOP := 28.0       # how high the wind of a fan reaches
 const HUB := 0.70           # height of a windmill's axle, and length of its blades, per metre of its height
 const BLADE := 0.75
 
+## How the game plays, unless the layout says otherwise under "play" (GolfRules.HARD_PLAY does).
+## reach: how far clubs send a ball. capture: the fastest ball the cup takes, in m/s.
+## lip: a ball that crosses the edge of the cup must be slower. wind_climbs: more wind higher up.
+const PLAY := {"reach": 1.0, "green_grip": 0.075, "cup_radius": 0.4, "capture": 7.0, "lip": false, "wind_climbs": false}
+
 const GREEN := {"surface": "green"}
 const TEE := {"surface": "tee"}
 const FAIRWAY := {"surface": "fairway"}
 const ROUGH := {"surface": "rough"}
 
 var layout: Dictionary
+var play: Dictionary = PLAY
 var low: Vector2   # corners of the map
 var high: Vector2
 ## The hole in play.
@@ -66,6 +72,7 @@ var _areas: Array[Dictionary] = []   # per hole: bounding circle and shapes, rea
 static func build(p_layout: Dictionary, hole_index: int = 0) -> GolfCourse:
 	var c := GolfCourse.new()
 	c.layout = p_layout
+	c.play = PLAY.merged(p_layout.get("play", {}), true)
 	c.low = Vector2(p_layout["low"][0], p_layout["low"][1])
 	c.high = Vector2(p_layout["high"][0], p_layout["high"][1])
 	for h: Dictionary in p_layout["holes"]:
@@ -88,8 +95,8 @@ static func build(p_layout: Dictionary, hole_index: int = 0) -> GolfCourse:
 
 
 ## Flat fairway without any hazard, for club charts and tests: tee at 0, cup straight ahead.
-static func flat(length: float, green_radius: float = 1.0) -> GolfCourse:
-	return build({"low": [-20.0, -60.0], "high": [length + 60.0, 60.0], "land_seed": 1, "relief": 0.0, "features": [], "holes": [
+static func flat(length: float, green_radius: float = 1.0, p_play: Dictionary = {}) -> GolfCourse:
+	return build({"play": p_play, "low": [-20.0, -60.0], "high": [length + 60.0, 60.0], "land_seed": 1, "relief": 0.0, "features": [], "holes": [
 		{"par": 3, "tee": [0.0, 0.0], "cup": [length, 0.0], "green": [length, 0.0], "green_radius": green_radius, "green_tilt": 0.0,
 			"fairway": [[-10.0, 0.0], [length + 40.0, 0.0]], "fairway_half_width": 55.0}]})
 
@@ -158,6 +165,11 @@ func surface(along: float, right: float) -> String:
 ## Ground that takes a ball away, and that nobody can stand in.
 static func swallows_ball(kind: String) -> bool:
 	return kind in ["water", "lava"]
+
+
+## Rolling friction here.
+func grip(kind: String) -> float:
+	return play["green_grip"] if kind == "green" else SURFACE[kind]["grip"]
 
 
 static func blade_angle(clock: float) -> float:
@@ -302,7 +314,10 @@ func _build_heights() -> void:
 		var level := height(green.x, green.y)
 		var tilt: float = h["green_tilt"]
 		var r: float = h["green_radius"]
-		_blend(green, r + 2.0, r + 14.0, func(p: Vector2) -> float: return level + (p.x - green.x) * tilt * 0.6 + (p.y - green.y) * tilt)
+		var wave: Array = h.get("green_wave", [0.0, 1.0, 0.0])  # height of the swells, metres between them, direction
+		var run := Vector2.from_angle(wave[2]) * TAU / float(wave[1])
+		_blend(green, r + 2.0, r + 14.0, func(p: Vector2) -> float:
+			return level + (p.x - green.x) * tilt * 0.6 + (p.y - green.y) * tilt + float(wave[0]) * sin((p - green).dot(run)))
 		var t := _v(h["tee"])
 		var tee_level := height(t.x, t.y) + 0.5
 		_blend(t, TEE_RADIUS + 1.0, TEE_RADIUS + 9.0, func(_p: Vector2) -> float: return tee_level)

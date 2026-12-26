@@ -53,6 +53,7 @@ The shared switches are described in `protocol/match_config.schema.json`. The on
 | `game.world_restraint` | `wild`: every hole should be strange. `low`: change something most times. `medium`: every second. `high`: leave at least two of three holes alone. This is advice in its brief |
 | `game.changes_per_break`, `max_laws`, `max_creatures` | Hard limits on how much the World may do between two holes |
 | `game.code_tries` | How often the World may mend a program that was refused, before the next hole starts without it |
+| `game.difficulty` | `"hard"`: shorter clubs, bending narrow holes with guarded greens, a small cup, sloping greens, stronger wind, bold strokes that stray, slopes told in words only. `"friendly"`: the easier game from before |
 | `game.obstacles` | `false`: the plain course, without its ramps, logs and special ground |
 | `game.hole_limit_s` | Unfinished balls are picked up after this many seconds. 0: no limit |
 | `game.holes`, `max_strokes` | 1 to 9 holes; the most a hole can cost |

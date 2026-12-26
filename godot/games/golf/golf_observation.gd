@@ -3,6 +3,11 @@ extends RefCounted
 ## What a golfer and the World are told, as data. Golfers get the same facts the
 ## person sees on screen, measured from their own ball.
 
+const HARD_ADVICE := """- This is a hard course. The straight way to the cup is often the wrong one: compare a bold line with a safe one that leaves an easy next stroke, and count what a miss would cost.
+- typical_miss is how far a stroke with each club usually strays from this lie, to either side, long or short. Above 80% power it grows quickly; full spin or curve adds half again. A longer club swung easily is often better than a short one at full power.
+- Wind is stronger the higher a ball flies: about half of wind_mps near the ground, all of it at 12 m, more above.
+"""
+
 const RESTRAINT := {
 	"wild": "Be a menace, and be original. Act at every break. Plain hazards bore everybody: think of things no golf course has ever done, in the land, in the sky, in the rules and above all in code. Something that hunts the golfers, steals balls, changes its mind, holds a grudge, can be talked to, bribed, beaten or outwitted. Build on what happened: come back to earlier jokes, answer what they said, punish swagger, spoil a lead. Nothing is off limits except boredom, and never do the same trick twice.",
 	"high": "Hold back. Most holes should be plain golf: do nothing on about two of every three breaks. Quiet makes the rare change matter. Being idle or bored is no reason to act. But never changing anything is dull too: when you have left two or more in a row alone, one small, playful change that treats everyone alike is welcome.",
@@ -184,7 +189,14 @@ static func _shot_facts(rules: GolfRules, id: String, state: WaiWorldState, grou
 		"ground_to_cup": _profile(ground, at),
 		"slope_percent": {"at_ball": _slope(ground, at, line), "halfway": _slope(ground, at.lerp(ground.cup, 0.5), line), "at_cup": _slope(ground, ground.cup, line)},
 	}
-	if s["rules"] != GolfRules.normal_rules():
+	if rules.hard():
+		facts["typical_miss"] = _typical_miss(rules, lie)
+		for k: String in facts["slope_percent"]:
+			facts["slope_percent"][k] = _read_slope(facts["slope_percent"][k])
+		facts["slope"] = facts["slope_percent"]
+		facts.erase("slope_percent")
+		facts["ground_to_cup"] = facts["ground_to_cup"].map(func(p: Array) -> Array: return [roundi(p[0]), roundi(p[1])])
+	if s["rules"] != GolfRules.normal_rules(s["layout"]):
 		facts["rules_this_hole"] = s["rules"]
 	if s["physics"] != GolfPhysics.NORMAL:
 		facts["nature_this_hole"] = s["physics"]
@@ -207,6 +219,27 @@ static func _profile(ground: GolfCourse, at: Vector2) -> Array:
 		var d := length * i / steps
 		var p := at + to_cup / length * d
 		out.append([snappedf(d, 0.1), snappedf(ground.height(p.x, p.y) - base, 0.1)])
+	return out
+
+
+## Hard: how a slope looks to the eye, not its number. It has to be judged.
+static func _read_slope(slope: Dictionary) -> String:
+	var words: Array[String] = []
+	for k: Array in [["uphill_to_cup", "uphill to the cup", "downhill to the cup"], ["uphill_to_right", "falls to the left", "falls to the right"]]:
+		var size := absf(slope[k[0]])
+		if size >= 0.7:
+			words.append("%s %s" % ["slightly" if size < 2.0 else ("clearly" if size < 4.0 else ("strongly" if size < 8.0 else "steeply")), k[1] if slope[k[0]] > 0 else k[2]])
+	return ", ".join(words) if not words.is_empty() else "about level"
+
+
+static func _typical_miss(rules: GolfRules, lie: String) -> Dictionary:
+	var out := {}
+	for c in GolfPhysics.CLUB_NAMES:
+		var pair: Array = []
+		for power: float in [0.8, 1.0]:
+			var risk := GolfPhysics.risk({"club": c, "power": power}, lie)
+			pair.append("%.1f deg, %.0f%% of distance" % [float(rules.config["aim_error_deg"]) * risk, 100.0 * float(rules.config["power_error"]) * risk])
+		out[c] = {"up_to_80_percent_power": pair[0], "full_power": pair[1]}
 	return out
 
 
@@ -292,12 +325,14 @@ How to choose a stroke:
 - on_the_way lists what lies between you and the cup, with its effect. pushes_toward_deg counts from the line to the cup, positive to the right. Use them: a ramp, a boost belt or a portal can save a stroke.
 - ground_to_cup lists [forward_m, height_m] from your ball. Add about 1 m of distance for each metre the target lies higher, and take off as much when it is lower.
 - A ball that stops on a slope steeper than about 40%% in rough, 20%% on fairway or 7%% on a green rolls back down. A shot whose came_back_m is above 0 did that or bounced back: do not repeat it, land past the slope or play around it.
-- The putter rolls. It is for greens and fairways; from rough or sand it stops after about half the distance or less, so chip with a wedge there. On a green its total is exact on flat ground; add about 13%% of extra distance for each 1%% of uphill slope, and take off as much for downhill. For each 1%% that the ground rises to the right, aim about 3 degrees further right, and to the left likewise. From more than 5 m, aim to finish just past the cup. A ball faster than %d m/s jumps over the cup.
+%s- The putter rolls. It is for greens and fairways; from rough or sand it stops after about half the distance or less, so chip with a wedge there. On a green its total is exact on flat ground; %s From more than 5 m, aim to finish just past the cup. %s
 - Water, lava or leaving the course costs a penalty and you play again from the same spot. %d strokes is the most a hole can cost.""" % [
 		rules.personas.get(id, "You are a golfer."), id, int(rules.config["holes"]),
 		" and ".join(Array(rules.golfers).filter(func(g: String) -> bool: return g != id)), GolfRules.KICK_COST, int(GolfBody.SAFE_S), id, id,
 		"another AI player" if Array(rules.golfers).all(func(g: String) -> bool: return g in rules.ai_golfers) else "a person", rules.world_id,
-		"; ".join(Array(GolfPhysics.CLUB_NAMES).map(func(c: String) -> String: return "%s: %s" % [c, GolfPhysics.CLUB_NOTES[c]])), int(GolfFlight.CAPTURE_SPEED), int(rules.config["max_strokes"])]
+		"; ".join(Array(GolfPhysics.CLUB_NAMES).map(func(c: String) -> String: return "%s: %s" % [c, GolfPhysics.CLUB_NOTES[c]])), HARD_ADVICE if rules.hard() else "",
+		"play more for an uphill putt, less for a downhill one, and aim to the high side of a slope across the line. How much, you have to judge: slope describes it in words only, the picture shows it, and past_cup_m and right_of_cup_m of your earlier strokes tell you how you misread it" if rules.hard() else "add about 13% of extra distance for each 1% of uphill slope, and take off as much for downhill. For each 1% that the ground rises to the right, aim about 3 degrees further right, and to the left likewise",
+		"The cup is small and takes a ball up to 3 m/s in its middle, much less at its edge, so a putt hit hard lips out." if rules.hard() else "A ball faster than 7 m/s jumps over the cup.", int(rules.config["max_strokes"])]
 
 
 ## The World thinks about the next hole in that hole's own frame.

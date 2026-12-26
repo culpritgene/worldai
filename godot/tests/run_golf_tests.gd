@@ -262,14 +262,19 @@ func _test_world_changes_are_judged() -> void:
 func _test_world_acts_between_holes_only() -> void:
 	var m := _build({"holes": 3})
 	var offers: Array = []
+	var steady: Dictionary = {}  # what a mind can keep for a whole match, in one conversation
 	(m.runner.actors["world"] as WaiActor).set_controller(WaiScriptController.make(func(r: WaiDecisionRequest) -> WaiIntent:
 		offers.append([m.runner.state.data["phase"], "shape_world" in r.action_names()])
+		var specs := r.actions + r.other_actions
+		specs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["name"] < b["name"])
+		steady[r.observation["parts"][0]["text"] + JSON.stringify(specs)] = true
 		return WaiIntent.make("watch")))
 	m.runner.run_match()
 	await _until(m, func() -> bool: return m.runner.state.data.get("phase") == "play", "play")
 	_check(m.runner.submit(WaiIntent.make("shape_world", {"changes": []}), "world", "test") != "", "nothing changes while a hole is played")
 	await _until(m, func() -> bool: return m.runner.state.data["over"], "the end", 900.0)
 	_check(offers == [["break", false], ["break", true], ["break", true]], "asked once per break, not before the first hole: %s" % [offers])
+	_check(steady.size() == 1, "its brief and its list of actions stay the same all match")
 	_check(_events(m, "golf.changed").is_empty() and m.runner.state.data["quiet_holes"] == 3, "it may leave everything alone")
 	print("pass  the world acts between holes only, and may do nothing")
 	m.dispose()

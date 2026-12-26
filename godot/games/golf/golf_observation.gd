@@ -335,14 +335,17 @@ static func world(rules: GolfRules, state: WaiWorldState) -> Dictionary:
 			"wind": {"speed": snappedf(wind.length(), 0.1), "toward_deg": roundi(rad_to_deg(wrapf(wind.angle() - ground.axis, -PI, PI)))}, "things": near,
 		}
 		facts["full_power_distance_m"] = rules.chart(state)
-	return {"parts": [{"type": "text", "text": _world_brief(rules, state)}, {"type": "facts", "facts": facts}]}
+	if not rules.may_change(state):
+		facts["now"] = "The match is about to start. The first hole is always played as it is. Say one short sentence of welcome, or nothing."
+	return {"parts": [{"type": "text", "text": _world_brief(rules)}, {"type": "facts", "facts": facts}]}
 
 
 static func _pair(p: Vector2) -> Array:
 	return [snappedf(p.x, 0.1), snappedf(p.y, 0.1)]
 
 
-static func _world_brief(rules: GolfRules, state: WaiWorldState) -> String:
+## The same all match long, so that the World can stay in one conversation.
+static func _world_brief(rules: GolfRules) -> String:
 	var mood: String = rules.config.get("world_restraint", "high")
 	var text := """%s
 
@@ -354,8 +357,6 @@ Golfers %s walk %d holes on you; the fewest strokes in total wins. You are asked
 		rules.personas.get(rules.world_id, "You are the World."), " and ".join(rules.golfers), int(rules.config["holes"]), RESTRAINT[mood], """- Go for one strong idea carried through land, code and words together rather than three small ones. It should change what the golfers do, not only how it looks.
 - A hole must stay possible to finish. Give your creations a weakness and hint at it.""" if mood == "wild" else """- Act when it answers something: what the golfers just did, what they said, or a match that has gone one-sided. At most one idea, and small enough to explain in a sentence.
 - A hole must stay fun and playable. Do not help or punish one golfer."""]
-	if not rules.may_change(state):
-		return text + "\n\nThe match is about to start. The first hole is always played as it is. Say one short sentence of welcome, or nothing."
 	text += "\n\nPositions are metres in the next hole's own frame: `along` runs from the tee (0) towards the cup, `right` is to the right of that line."
 	if rules.world_power >= WaiRole.Power.CODE:
 		var triggers: Array = []

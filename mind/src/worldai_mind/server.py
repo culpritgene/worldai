@@ -141,6 +141,8 @@ async def handler(ws: ServerConnection, token: str, ledger_factory=Ledger) -> No
     finally:
         for task in [*session.tasks.values(), *session.checks]:
             task.cancel()
+        for mind in session.minds.values():
+            await mind.close()
 
 
 async def serve_forever(host: str, port: int, token: str) -> None:

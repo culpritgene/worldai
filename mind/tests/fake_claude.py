@@ -16,27 +16,18 @@ import time
 args = sys.argv[1:]
 assert "-p" in args and args[args.index("--tools") + 1] == "", "must run headless with no tools"
 schema = json.loads(args[args.index("--json-schema") + 1])
-prompt = sys.stdin.read()
-streaming = "stream-json" in args
-if streaming:
-    assert "--verbose" in args and args[args.index("--output-format") + 1] == "stream-json", "streaming input needs both"
-    message = json.loads(prompt)
-    assert message["type"] == "user" and message["message"]["role"] == "user"
-    assert any(b["type"] == "image" and base64.b64decode(b["source"]["data"]) for b in message["message"]["content"])
-    prompt = "\n".join(b["text"] for b in message["message"]["content"] if b["type"] == "text")
-    print(json.dumps({"type": "system", "subtype": "init"}))
-if os.environ.get("FAKE_CLAUDE_ERROR"):
-    print(json.dumps({"type": "result", "subtype": "success", "is_error": True, "result": os.environ["FAKE_CLAUDE_ERROR"]}))
-    sys.exit(1)
-time.sleep(float(os.environ.get("FAKE_CLAUDE_SLEEP", "0")))
+assert "--verbose" in args and args[args.index("--output-format") + 1] == "stream-json", "streaming input needs both"
 
 
-def answer():
+def answer(prompt):
     if "choice" not in schema["properties"]:
         return {"ready": True}
     choice = schema["properties"]["choice"]
     options = choice.get("anyOf", [choice])
-    name = options[0]["properties"]["action"]["const"]
+    names = [o["properties"]["action"]["const"] for o in options]
+    off = re.search(r"Not possible right now: (.*)", prompt)
+    names = [n for n in names if not off or n not in off[1].split(", ")]
+    name = "play_shot" if "play_shot" in names else names[0]
     if name == "play_shot" and '"to_cup_m"' not in prompt:
         return {"choice": {"action": "keep_quiet", "args": {}}}
     if name == "play_shot":
@@ -49,11 +40,24 @@ def answer():
             power = dist / chart[club]["total"]
         args = {"club": club, "aim_deg": 0, "power": max(0.02, min(1, power))}
         return {"choice": {"action": name, "args": args}, "say": "Watch this.", "note": f"{dist} m took {club}"}
-    if any(o["properties"]["action"]["const"] == "shape_world" for o in options):
+    if "shape_world" in names:
         name = "shape_world"
         return {"choice": {"action": name, "args": {"changes": [{"op": "wind", "speed": 4, "toward_deg": 90}]}}, "say": "A breeze."}
     return {"choice": {"action": name, "args": {}}}
 
 
-print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "structured_output": answer(),
-                  "usage": {"input_tokens": 10, "cache_read_input_tokens": 5, "output_tokens": 7}, "total_cost_usd": 0.001}))
+for turn, line in enumerate(sys.stdin, 1):
+    message = json.loads(line)
+    assert message["type"] == "user" and message["message"]["role"] == "user"
+    content = message["message"]["content"]
+    assert all(base64.b64decode(b["source"]["data"]) for b in content if b["type"] == "image")
+    print(json.dumps({"type": "system", "subtype": "init"}), flush=True)
+    if os.environ.get("FAKE_CLAUDE_ERROR"):
+        print(json.dumps({"type": "result", "subtype": "success", "is_error": True, "result": os.environ["FAKE_CLAUDE_ERROR"]}))
+        sys.exit(1)
+    time.sleep(float(os.environ.get("FAKE_CLAUDE_SLEEP", "0")))
+    result = {"type": "result", "subtype": "success", "is_error": False,
+              "structured_output": answer("\n".join(b["text"] for b in content if b["type"] == "text")),
+              "usage": {"input_tokens": 10, "cache_read_input_tokens": 5, "output_tokens": 7},
+              "total_cost_usd": 0.001 * turn}  # like the real one, for the whole session so far
+    print(json.dumps(result), flush=True)

@@ -64,9 +64,10 @@ def main():
                 continue
             for name, text in d["prompt"]:
                 parts[name] += len(text)
-            parts["answer format"] += len(json.dumps(d["schema"]))
+            parts["answer format"] += len(json.dumps(d.get("schema", "")))
         total = sum(parts.values()) or 1
-        table(f"What {actor} is sent, by part (estimated)", ["", "characters", "~tokens", "share"],
+        sessions = len({d.get("session") for d in g})
+        table(f"What is newly sent to {actor} per decision, by part (estimated; {sessions} session(s); a session rereads all before it from the cache)", ["", "characters", "~tokens", "share"],
               [[k, f"{v / len(g):,.0f}", f"{v / len(g) / CHARS_PER_TOKEN:,.0f}", f"{v / total:.0%}"] for k, v in parts.most_common()])
         kinds, count = collections.Counter(), collections.Counter()
         for d in g:

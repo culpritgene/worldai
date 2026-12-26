@@ -75,6 +75,7 @@ class Decide(_Msg):
     budget: Budget | None = None
     behaviors: list[ActionSpec] = []
     running_behavior: str | None = None
+    other_actions: list[ActionSpec] = []
 
 
 class Intent(_Msg):

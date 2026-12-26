@@ -12,6 +12,8 @@ var actor_id: String
 var observation: Dictionary = {}
 ## Action specs: {name, description, args (JSON Schema)}. See protocol/actor_protocol.schema.json.
 var actions: Array[Dictionary] = []
+## Specs that are not on offer now but may be at other moments.
+var other_actions: Array[Dictionary] = []
 ## Behaviour specs the actor may start now: {name, description, args (JSON Schema)}.
 var behaviors: Array[Dictionary] = []
 ## Name of the behaviour running when this was issued, or "". adjust and stop need one.
@@ -73,6 +75,8 @@ func to_protocol(mind: String) -> Dictionary:
 	}
 	if not behaviors.is_empty():
 		d["behaviors"] = behaviors
+	if not other_actions.is_empty():
+		d["other_actions"] = other_actions
 	if running_behavior != "":
 		d["running_behavior"] = running_behavior
 	return d

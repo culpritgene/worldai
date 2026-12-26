@@ -8,7 +8,7 @@ import pytest
 from worldai_mind import protocol as p
 from worldai_mind.memory import read_log
 from worldai_mind.minds import ClaudeCodeMind, make_mind
-from worldai_mind.minds.claude_code import answer_schema, parse_result, render_memory, render_prompt, to_intent
+from worldai_mind.minds.claude_code import answer_schema, parse_result, render_memory, render_prompt, to_intent, turn_parts
 from worldai_mind.server import Session
 
 FAKE = str(Path(__file__).with_name("fake_claude.py"))
@@ -95,9 +95,7 @@ def test_it_may_ask_to_be_woken():
 
 def test_result_without_an_answer_is_an_error():
     with pytest.raises(RuntimeError, match="no structured answer"):
-        parse_result(json.dumps({"is_error": False, "subtype": "success", "result": "hello"}))
-    with pytest.raises(RuntimeError, match="boom"):
-        parse_result("", "boom")
+        parse_result({"is_error": False, "subtype": "success", "result": "hello"})
 
 
 def test_memory_is_rebuilt_from_the_log(tmp_path):
@@ -130,6 +128,44 @@ def test_model_after_colon():
     assert make_mind("claude_code:opus", "a").model == "opus"
     with pytest.raises(KeyError):
         make_mind("nope", "a")
+
+
+def test_one_session_for_a_whole_match(mind):
+    """Each turn tells only what is new, and costs only itself."""
+
+    async def go():
+        mind.perceive([event(1, "actor.said", {"text": "First."}, "x")])
+        _, usage = await mind.decide(REQUEST)
+        session, first = mind.session, mind.trace
+        mind.perceive([event(2, "actor.said", {"text": "Mine."}, "w"), event(3, "actor.said", {"text": "Second."}, "x")])
+        _, again = await mind.decide(REQUEST.model_copy(update={"decision_id": "d2"}))
+        assert mind.session is session and session.turns == 2
+        assert usage.cost_usd == pytest.approx(0.001) and again.cost_usd == pytest.approx(0.001)
+        told = dict(mind.trace["prompt"])
+        assert "First." in dict(first["prompt"])["memory"] and "brief" in dict(first["prompt"]) and "brief" not in told
+        assert "Second." in told["memory"] and "First." not in told["memory"] and "Mine." not in told["memory"]
+        # The session dies: the next one starts from the memory, so nothing is forgotten.
+        session._proc.kill()
+        await session._proc.wait()
+        await mind.decide(REQUEST)
+        text = dict(mind.trace["prompt"])["memory"]
+        assert mind.session is not session and all(w in text for w in ("First.", "you said: Mine.", "Second."))
+        # So does one that has grown too long.
+        mind.max_context = 1
+        before = mind.session
+        await mind.decide(REQUEST)
+        assert mind.session is not before
+        await mind.close()
+
+    asyncio.run(go())
+
+
+def test_changing_offers_keep_the_session():
+    swing = p.ActionSpec(name="swing", description="hit", args={"type": "object"})
+    now = REQUEST.model_copy(update={"actions": [WATCH, swing]})
+    later = REQUEST.model_copy(update={"other_actions": [swing]})
+    assert answer_schema(now) == answer_schema(later)
+    assert "Not possible right now: swing" in dict(turn_parts(later, []))["body"]
 
 
 def test_memory_tells_own_words_from_others():

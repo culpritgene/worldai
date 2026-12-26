@@ -30,6 +30,9 @@ class Mind(ABC):
         """Check that this mind can decide. Raise when it cannot. Returns a short detail."""
         return "no model needed"
 
+    async def close(self) -> None:
+        """Let go of whatever the mind holds open. It can go on deciding afterwards."""
+
     @classmethod
     def restore(cls, actor_id: str, log_events: list[dict[str, Any]], sees_all: bool = False) -> "Mind":
         from ..memory import rebuild

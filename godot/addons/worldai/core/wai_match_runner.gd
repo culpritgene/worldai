@@ -243,6 +243,10 @@ func _ask(actor: WaiActor, deadline_ms: int) -> WaiDecisionRequest:
 	req.decision_id = "d%d" % _decision_counter
 	req.actor_id = id
 	req.actions = ruleset.available_actions(id, state)
+	var offered := req.action_names()
+	for spec in ruleset.all_actions(id):
+		if not spec["name"] in offered:
+			req.other_actions.append(spec)
 	if actor.behaviors:
 		for spec in actor.behaviors.specs():
 			if actor.role and actor.role.allows(spec["name"]):

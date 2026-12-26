@@ -34,6 +34,12 @@ func available_actions(_actor_id: String, _state: WaiWorldState) -> Array[Dictio
 	return []
 
 
+## Everything available_actions() may ever offer this actor. Optional: with it, a mind
+## can keep one conversation open for a whole match while the offers change.
+func all_actions(_actor_id: String) -> Array[Dictionary]:
+	return []
+
+
 ## What this actor knows: built from state and the events it could perceive.
 func observe(_actor_id: String, _state: WaiWorldState, _seen: Array[WaiEvent]) -> Dictionary:
 	return {}

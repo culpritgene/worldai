@@ -9,7 +9,7 @@ tools/play_golf.sh watch     # two AI golfers compete, you watch
 tools/play_golf.sh record film.mp4   # the same as a film, silent while it is made
 ```
 
-Needs Godot 4.7, [uv](https://docs.astral.sh/uv/) and a signed-in `claude` command. No API key and no computer use: every decision is one headless `claude -p` run that can only return a JSON answer. It counts against the plan or key that command is signed in with.
+Needs Godot 4.7, [uv](https://docs.astral.sh/uv/) and a signed-in `claude` command. No API key and no computer use: each AI is one headless `claude -p` session that can only return JSON answers. It counts against the plan or key that command is signed in with.
 
 ## Playing
 
@@ -95,6 +95,7 @@ A match that scripts play writes `match.jsonl` to Godot's user folder instead.
 - `golf_flight.gd` moves a ball step by step on match time, so it can meet whatever is in its way. Rehearsals use the same code.
 - With no person in the config, `golf_broadcast.gd` runs the camera. While filming, the match waits in place for every decision, so thinking never shows, and macOS voices are written to files and mixed into the film.
 - Guard rails: ponds and walls keep clear of every tee and cup, values are brought into range, and one bad change does not stop the others. Whatever is refused is announced, so the World cannot promise something that does not happen.
+- Each AI is one continuing Claude session for the whole match. A question tells it only what is new since its last answer. If the session dies or grows past `WAI_SESSION_TOKENS` (150,000), a new one starts from the memory in the match log.
 - `golf_match.gd` wraps each AI in a `WaiGuardedController`, which notices when the AI is signed out, over its limit or stuck.
 - The match log is one JSON line per event (about 25 KB a hole). It rebuilds the match, and each AI's memory is made from it alone. Aiming and club changes never reach the log, only finished swings. Where golfers walk is noted once a second.
 

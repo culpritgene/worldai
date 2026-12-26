@@ -95,6 +95,7 @@ func _ask_primary() -> void:
 	r.actor_id = _outer.actor_id
 	r.observation = _outer.observation
 	r.actions = _outer.actions
+	r.other_actions = _outer.other_actions
 	r.behaviors = _outer.behaviors
 	r.running_behavior = _outer.running_behavior
 	r.deadline_ms = int(timeout_s * 1000)

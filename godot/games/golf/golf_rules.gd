@@ -279,26 +279,28 @@ func owes_shot(state: WaiWorldState, golfer: String) -> bool:
 
 
 func available_actions(actor_id: String, state: WaiWorldState) -> Array[Dictionary]:
+	return all_actions(actor_id).filter(func(a: Dictionary) -> bool:
+		match a["name"]:
+			"shape_world": return may_change(state)
+			"concede": return can_concede_to(state, actor_id) != ""
+		return true)
+
+
+func all_actions(actor_id: String) -> Array[Dictionary]:
 	if actor_id == world_id:
 		var watch := {"name": "watch", "description": "Change nothing. The next hole is played as it is.", "args": _object({})}
-		var out: Array[Dictionary] = [watch]
-		if may_change(state):
-			out.append({
-				"name": "shape_world",
-				"description": "Change things for the next hole. At most %d change(s), applied in order." % (int(config["changes_per_break"]) - int(state.data["break_changes"])),
-				"args": _object({"changes": {"type": "array", "items": {"anyOf": _change_schemas()}}}),
-			})
-		return out
-	var acts: Array[Dictionary] = [
+		return [watch, {
+			"name": "shape_world",
+			"description": "Change things for the next hole. At most %d change(s) in one break, applied in order." % int(config["changes_per_break"]),
+			"args": _object({"changes": {"type": "array", "items": {"anyOf": _change_schemas()}}}),
+		}]
+	return [
 		{"name": "talk", "description": "Only speak: put the words in `say`.", "args": _object({})},
 		{"name": "gesture", "description": "Turn to the other golfer and make a gesture they can see. high_five needs you to stand together.",
 			"args": _object({"gesture": {"type": "string", "enum": Array(GESTURES)}})},
 		{"name": "keep_quiet", "description": "Carry on without a word. Often the best answer.", "args": _object({})},
+		{"name": "concede", "description": "Give the other golfer the short putt that is left: it counts as holed with one more stroke. A sporting gesture.", "args": _object({})},
 	]
-	var to := can_concede_to(state, actor_id)
-	if to != "":
-		acts.append({"name": "concede", "description": "Give %s the short putt that is left: it counts as holed with one more stroke. A sporting gesture." % to, "args": _object({})})
-	return acts
 
 
 ## Cut at a word, not in the middle of one.
